@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AgentArts SDK 控制面复用改造 · 架构蓝图 V2.0</title>
+<style>
+:root{
+  --c-bg:#f8fafc;
+  --c-canvas:#ffffff;
+  --c-border:#cbd5e1;
+  --c-text-main:#0f172a;
+  --c-text-sub:#64748b;
+  --font-ui:system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-mono:'SF Mono',Monaco,Consolas,monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--c-bg);font-family:var(--font-ui);color:var(--c-text-main);padding:40px;}
+.diagram-canvas{background:var(--c-canvas);border:2px solid var(--c-border);padding:32px;max-width:1320px;margin:0 auto;}
+.diagram-header{border-bottom:1px solid var(--c-border);padding-bottom:16px;margin-bottom:4px;}
+.diagram-title{font-size:24px;font-weight:600;}
+.diagram-subtitle{font-size:12px;font-weight:500;font-family:var(--font-mono);color:var(--c-text-sub);text-transform:uppercase;letter-spacing:.5px;margin-top:4px;}
+.section{margin-top:30px;}
+.section-head{display:flex;align-items:baseline;gap:12px;border-bottom:1px solid var(--c-border);padding-bottom:8px;margin-bottom:16px;}
+.section-no{font-family:var(--font-mono);font-size:11px;color:var(--c-text-sub);}
+.section-title{font-size:15px;font-weight:600;}
+.badge{display:inline-block;font-size:10px;font-family:var(--font-mono);padding:2px 6px;border:1px solid var(--c-text-main);text-transform:uppercase;white-space:nowrap;}
+.badge--filled{background:var(--c-text-main);color:var(--c-canvas);}
+.mono{font-family:var(--font-mono);font-size:12px;}
+.muted{color:var(--c-text-sub);font-size:11px;line-height:1.7;}
+.compare{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--c-border);}
+.col{padding:16px;border-right:1px solid var(--c-border);}
+.col:last-child{border-right:0;}
+.col-head{display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--c-border);}
+.layer{border:1px solid var(--c-border);padding:10px 12px;margin-bottom:10px;}
+.layer-title{font-size:12px;font-weight:600;margin-bottom:4px;}
+.layer-desc{font-size:11px;color:var(--c-text-sub);line-height:1.7;}
+.layer--new{border:2px solid var(--c-text-main);}
+.layer--keep{border-style:dashed;}
+.wire{border-top:1px solid var(--c-border);height:12px;}
+.note{border-top:1px dashed var(--c-border);padding-top:10px;margin-top:4px;font-size:11px;color:var(--c-text-sub);line-height:1.7;}
+.dual{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--c-border);}
+.chan{padding:14px;border-right:1px solid var(--c-border);}
+.chan:last-child{border-right:0;}
+.chan-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--c-border);padding-bottom:8px;margin-bottom:10px;}
+.stepbox{border:1px solid var(--c-border);padding:8px 10px;margin-bottom:8px;}
+.stepbox-t{font-size:11.5px;font-weight:600;}
+.stepbox-d{font-size:10.5px;color:var(--c-text-sub);line-height:1.6;margin-top:3px;}
+.code{font-family:var(--font-mono);font-size:10.5px;color:var(--c-text-main);margin-top:5px;word-break:break-all;}
+.flow{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--c-border);}
+.flow-node{padding:12px 10px;border-right:1px solid var(--c-border);min-width:0;}
+.flow-node:last-child{border-right:0;}
+.step{font-family:var(--font-mono);font-size:10px;color:var(--c-text-sub);text-transform:uppercase;}
+.flow-title{font-size:12px;font-weight:600;margin:6px 0 4px;}
+.flow-desc{font-size:11px;color:var(--c-text-sub);line-height:1.6;}
+.tag{font-family:var(--font-mono);font-size:10px;color:var(--c-text-sub);border:1px solid var(--c-border);padding:2px 5px;margin-top:8px;display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cost{display:flex;gap:10px;align-items:center;margin-top:14px;border:2px solid var(--c-text-main);padding:10px 12px;}
+table{width:100%;border-collapse:collapse;border:1px solid var(--c-border);}
+th,td{border:1px solid var(--c-border);padding:7px 9px;font-size:11px;text-align:left;vertical-align:top;}
+th{font-size:10.5px;text-transform:uppercase;font-family:var(--font-mono);color:var(--c-text-sub);font-weight:600;}
+td.m{font-family:var(--font-mono);font-size:10.5px;}
+.yes{font-family:var(--font-mono);font-weight:600;}
+.no{font-family:var(--font-mono);color:var(--c-text-sub);}
+.spec{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--c-border);}
+.spec-col{padding:16px;border-right:1px solid var(--c-border);}
+.spec-col:last-child{border-right:0;}
+.row{display:grid;grid-template-columns:140px 1fr;border-bottom:1px solid var(--c-border);padding:7px 0;}
+.row:last-child{border-bottom:0;}
+.row-key{font-size:11px;font-weight:600;}
+.row-val{font-family:var(--font-mono);font-size:11px;color:var(--c-text-sub);line-height:1.7;}
+.redline{border:1px solid var(--c-border);padding:8px 12px;margin-bottom:8px;font-size:11px;line-height:1.6;}
+.footer{margin-top:30px;border-top:1px solid var(--c-border);padding-top:12px;display:flex;justify-content:space-between;align-items:center;}
+</style>
+</head>
+<body>
+<div class="diagram-canvas">
+  <div class="diagram-header">
+    <h1 class="diagram-title">AgentArts SDK 控制面复用 huaweicloud 生成包 · 改造架构蓝图</h1>
+    <p class="diagram-subtitle">SDD V3.0 / DUAL-CHANNEL / PHASE 1 DELIVERED (PY + JAVA) / ZERO-HANDWRITING VERIFIED / 2026-12-01</p>
+  </div>
+
+  <!-- SEC 01 -->
+  <div class="section">
+    <div class="section-head">
+      <span class="section-no">SEC-01</span>
+      <span class="section-title">改造前后架构对比</span>
+      <span class="badge">AS-IS → TO-BE</span>
+    </div>
+    <div class="compare">
+      <div class="col">
+        <div class="col-head">
+          <span class="badge">AS-IS 现状</span>
+          <span class="mono" style="font-size:10px;color:var(--c-text-sub)">控制面手写 · 单栈</span>
+        </div>
+        <div class="layer">
+          <div class="layer-title">对外 API 层</div>
+          <div class="layer-desc mono">create_agent(name, ...) → dict / createAgent(req) → AgentInfo</div>
+        </div>
+        <div class="wire"></div>
+        <div class="layer">
+          <div class="layer-title">控制面：手写 HTTP + 手写组装</div>
+          <div class="layer-desc">调用点 Java 30 / Python 72 / JS 53；14 条参数别名；手拼 payload；路径常量散落</div>
+        </div>
+        <div class="wire"></div>
+        <div class="layer">
+          <div class="layer-title">BaseHTTPClient（控制面 + 数据面共用）</div>
+          <div class="layer-desc mono">934 / 522 / 569 行 · SignMode 一处分支</div>
+        </div>
+        <div class="wire"></div>
+        <div class="layer">
+          <div class="layer-title">数据面</div>
+          <div class="layer-desc">V11 签名 / SSE / NDJSON / WS / endpoint ×4</div>
+        </div>
+        <div class="note">生成包仅 identity 在用；控制面未引用。新增 API 必须手写完整 HTTP 实现。</div>
+      </div>
+      <div class="col">
+        <div class="col-head">
+          <span class="badge badge--filled">TO-BE V2.0</span>
+          <span class="mono" style="font-size:10px;color:var(--c-text-sub)">双通道 · 传输全量切换</span>
+        </div>
+        <div class="layer layer--keep">
+          <div class="layer-title">façade 通道（存量零变更）</div>
+          <div class="layer-desc mono">签名 / 返回 dict·AgentInfo / 异常 一字不改</div>
+        </div>
+        <div class="layer layer--new">
+          <div class="layer-title">raw 通道（新增公开）</div>
+          <div class="layer-desc">公开生成 client 本体 + Request/Response 类型；用户直接构造请求体；<b>新 API 零手写</b></div>
+        </div>
+        <div class="wire"></div>
+        <div class="layer layer--new">
+          <div class="layer-title">控制面传输 = 生成 client（全量切换）</div>
+          <div class="layer-desc mono">AgentArtsClient / AgentArtsAsyncClient · 248 方法 · SDK-HMAC-SHA256</div>
+        </div>
+        <div class="wire"></div>
+        <div class="layer layer--keep">
+          <div class="layer-title">数据面 = BaseHTTPClient（零改动）</div>
+          <div class="layer-desc">V11 / SSE / WS / endpoint ×4 全保留 → 双栈显式接受</div>
+        </div>
+        <div class="note">版本即 API 面：改 1 个版本号 → 新方法与新类型自动可用（raw 通道）。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SEC 02 -->
+  <div class="section">
+    <div class="section-head">
+      <span class="section-no">SEC-02</span>
+      <span class="section-title">两条调用链：façade（兼容） vs raw（免手写）</span>
+      <span class="badge">DATA FLOW</span>
+    </div>
+    <div class="dual">
+      <div class="chan">
+        <div class="chan-head">
+          <span class="badge">FAÇADE 通道</span>
+          <span class="mono" style="font-size:10px;color:var(--c-text-sub)">存量方法 · 内部委托</span>
+        </div>
+        <div class="stepbox">
+          <div class="stepbox-t">① 用户调用（签名不变）</div>
+          <div class="code">create_agent(name="x", env_vars=[...], **extra)</div>
+        </div>
+        <div class="stepbox">
+          <div class="stepbox-t">② 别名表组装生成 Request</div>
+          <div class="stepbox-d">artifact_source_config → artifact_source 等 14 条</div>
+          <div class="code">CreateCoreRuntimeRequest(body=...)</div>
+        </div>
+        <div class="stepbox">
+          <div class="stepbox-t">③ 生成 client 发送</div>
+          <div class="code">syncClient.createCoreRuntime(req)</div>
+        </div>
+        <div class="stepbox">
+          <div class="stepbox-t">④ 响应归一化（JSON 中转）</div>
+          <div class="stepbox-d">UUID / OffsetDateTime → String；生成对象不出边界</div>
+        </div>
+        <div class="stepbox">
+          <div class="stepbox-t">⑤ 返回原结构</div>
+          <div class="code">dict / AgentInfo · 异常类型不变</div>
+        </div>
+        <div class="note">新增 API 若要走此通道：Java 加 1 行委托，Python 加 3 行包装（可选，非必须）。</div>
+      </div>
+      <div class="chan">
+        <div class="chan-head">
+          <span class="badge badge--filled">RAW 通道</span>
+          <span class="mono" style="font-size:10px;color:var(--c-text-sub)">原生生成 client · 零包装</span>
+        </div>
+        <div class="stepbox">
+          <div class="stepbox-t">① 取 raw client</div>
+          <div class="code">Java: svc.getSyncClient() / getAsyncClient()</div>
+          <div class="code">Python: sdk.control · JS: sdk.controlClient</div>
+        </div>
+        <div class="stepbox">
+          <div class="stepbox-t">② 用户直接构造生成 Request</div>
+          <div class="code">new CreateCoreXxxRequest().withBody(...)</div>
+        </div>
+        <div class="stepbox">
+          <div class="stepbox-t">③ 直接调用生成方法</div>
+          <div class="code">client.createCoreXxx(req) → CreateCoreXxxResponse</div>
+        </div>
+        <div class="stepbox">
+          <div class="stepbox-t">④ 返回生成 Response（不归一化）</div>
+          <div class="stepbox-d">强类型直出；异步返回 CompletableFuture</div>
+        </div>
+        <div class="note"><b>无组装、无归一化、无包装方法</b> → 上游新增 OpenAPI 后，升版本即可调用，代码零改动。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SEC 03 -->
+  <div class="section">
+    <div class="section-head">
+      <span class="section-no">SEC-03</span>
+      <span class="section-title">新增管理面 OpenAPI 流程（架构师目标：改动成本最小）</span>
+      <span class="badge">CHANGE FLOW</span>
+    </div>
+    <div class="flow">
+      <div class="flow-node">
+        <div class="step">STEP 01</div>
+        <div class="flow-title">改 1 个版本号</div>
+        <div class="flow-desc">Java BOM 属性 / Python 单一约束 / JS catalog</div>
+        <div class="tag">huaweicloud-sdk.version → 3.1.226</div>
+      </div>
+      <div class="flow-node">
+        <div class="step">STEP 02</div>
+        <div class="flow-title">生成包携带新能力</div>
+        <div class="flow-desc">新 client 方法 + Request/Response 类型 + region</div>
+        <div class="tag">mvn / pip / pnpm update</div>
+      </div>
+      <div class="flow-node">
+        <div class="step">STEP 03</div>
+        <div class="flow-title">完成 · 零代码改动</div>
+        <div class="flow-desc">raw 通道立即可用；无需 OPS 表、无需包装方法</div>
+        <div class="tag">getSyncClient().createCoreNew(req)</div>
+      </div>
+      <div class="flow-node">
+        <div class="step">OPTIONAL</div>
+        <div class="flow-title">可选：加 ergonomic 别名</div>
+        <div class="flow-desc">仅当需要 agentarts 风格命名与 dict 返回时</div>
+        <div class="tag">Java 1 行委托 / Python 3 行包装</div>
+      </div>
+    </div>
+    <div class="cost">
+      <span class="badge badge--filled">边际成本</span>
+      <span class="muted"><b>只升版本号</b>（对比 V1.0：升版本 + OPS 1 行 + 3 行包装；对比现状：手写完整 HTTP 实现 + DTO + 测试）</span>
+    </div>
+  </div>
+
+  <!-- SEC 04 -->
+  <div class="section">
+    <div class="section-head">
+      <span class="section-no">SEC-04</span>
+      <span class="section-title">设计依据：仓内 identity 模块已实现同一模式（Java 可直接照抄）</span>
+      <span class="badge">PRECEDENT</span>
+    </div>
+    <table>
+      <tr>
+        <th style="width:210px">能力</th>
+        <th>Python identity</th>
+        <th>Java identity</th>
+        <th>控制面现状</th>
+      </tr>
+      <tr><td>传输用生成 client</td><td class="m">identity_client.py:196</td><td class="m">IdentityServiceClient.java:88</td><td class="no">否 · 手写 HTTP</td></tr>
+      <tr><td>同步 + 异步双 client</td><td class="no">部分</td><td class="m">:32-33 syncClient / asyncClient</td><td class="no">自研</td></tr>
+      <tr><td>ClientBuilder 构建</td><td class="m">:141</td><td class="m">:62-72 withCredential/HttpConfig/Endpoint</td><td class="no">new BaseHttpClient</td></tr>
+      <tr><td>自定义 endpoint</td><td class="m">:126 Region(id, endpoint)</td><td class="m">:58 / :65 withEndpoint</td><td class="m">环境变量 ×5</td></tr>
+      <tr><td>用户传生成 Request</td><td class="no">否 · SDK 组装扁平参数</td><td class="yes">是 · :87 入参即生成 Request</td><td class="no">否 · SDK 组装</td></tr>
+      <tr><td>返回生成类型</td><td class="m">:208 返回 model</td><td class="yes">是 · :87 生成 Response</td><td class="no">dict / AgentInfo</td></tr>
+      <tr><td><b>raw client 公开</b></td><td class="m">:110 可注入</td><td class="yes">已有 :377 getSyncClient / :381 getAsyncClient</td><td class="no">无</td></tr>
+      <tr><td>包装方法成本</td><td class="m">约 10 行/方法</td><td class="yes">1 行/方法 · 共 62 处纯委托</td><td class="no">完整 HTTP 实现</td></tr>
+    </table>
+    <div class="note">推论：零手写的唯一充分条件是接受生成 client 的 API 形态（raw 通道）。保留自有命名 / 扁平参数 / dict 返回，就必须提供 per-API 映射，动态代理亦无法免除。</div>
+  </div>
+
+  <!-- SEC 05 -->
+  <div class="section">
+    <div class="section-head">
+      <span class="section-no">SEC-05</span>
+      <span class="section-title">阶段划分、规格与兼容性红线</span>
+      <span class="badge">PHASING / SPEC</span>
+    </div>
+    <div class="spec">
+      <div class="spec-col">
+        <div class="row"><span class="row-key">阶段一（已交付）</span><span class="row-val">raw 通道 + 配置映射；存量 façade 不动；实调 200 ×2，回归 143+295 全绿；commit e0524c6 / 8574b58</span></div>
+        <div class="row"><span class="row-key">阶段二（后续）</span><span class="row-val">存量迁移 + 删手写 HTTP；Java 10–16 / Python 12–20 / JS 待包</span></div>
+        <div class="row"><span class="row-key">控制面调用点</span><span class="row-val">Java 30 / Python 72 / JS 53</span></div>
+        <div class="row"><span class="row-key">生成包</span><span class="row-val">248 方法 · 948 model · sync + async</span></div>
+        <div class="row"><span class="row-key">版本对齐</span><span class="row-val">3.1.207→3.1.225 · 3.1.197→3.1.223 · 3.1.222→3.1.223</span></div>
+        <div class="row"><span class="row-key">已否决</span><span class="row-val">all 聚合包 · 契约门禁 · 动态代理自动 façade</span></div>
+        <div class="row"><span class="row-key">硬阻塞</span><span class="row-val">JS 无 agentarts npm 包 → 先交付 Java/Python</span></div>
+      </div>
+      <div class="spec-col">
+        <div class="redline"><b>RL-1</b> 存量签名 / 重载 / 返回类型 / 异常类型一字不改</div>
+        <div class="redline"><b>RL-2</b> 生成强类型仅在 raw 通道暴露；façade 经 JSON 中转回 dict / AgentInfo</div>
+        <div class="redline"><b>RL-3</b> <span class="mono">**extra</span> 透传保留；Java 组装失败回退原始 Map，禁止静默丢字段</div>
+        <div class="redline"><b>RL-4</b> 数据面 V11 / SSE / WS / 4 类 endpoint 零改动</div>
+        <div class="redline"><b>RL-5</b> JS <span class="mono">Parameters&lt;RuntimeClient[...]&gt;</span> 类型绑定不变；仅单服务包依赖</div>
+        <div class="redline"><b>RL-6</b> raw 通道是新增而非替换；不删除任何现有方法，用户自主选通道</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="mono" style="font-size:10px;color:var(--c-text-sub)">配套文档：agentarts-control-plane-reuse-sdd.md（V3.0 实施总结）</span>
+    <span class="badge badge--filled">PHASE 1 DELIVERED</span>
+  </div>
+</div>
+</body>
+</html>
