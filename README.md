@@ -389,6 +389,25 @@ agentarts invoke '{"message": "Hello, AgentArts!"}'
 agentarts destroy
 ```
 
+## Control Plane (Raw Channel)
+
+Management-plane APIs are exposed through `ControlPlaneClient`, which hands back the generated
+Huawei Cloud SDK client as-is. New upstream APIs become callable by bumping the
+`huaweicloudsdkagentarts` version alone — no wrapper methods to write.
+
+```python
+from agentarts.sdk.service import ControlPlaneClient
+from huaweicloudsdkagentarts.v1 import ListCoreRuntimesRequest
+
+cp = ControlPlaneClient("cn-southwest-2")
+resp = cp.sync_client.list_core_runtimes(ListCoreRuntimesRequest(limit=10))
+print(resp.total)
+```
+
+Existing high-level clients keep their signatures and return types. Data-plane calls
+(`/invocations`, streaming, file transfer) are unchanged.
+See the [Control Plane Raw Channel guide](docs/cn/sdk_user_guide/control_plane_raw_channel.md).
+
 ## CLI Commands Reference
 
 | Command                 | Description                                    |
@@ -460,6 +479,7 @@ Refer to [Huawei Cloud AgentArts Documentation](https://docs.huaweicloud.com/age
 
 ## Documentation
 
+- [Control Plane Raw Channel](docs/cn/sdk_user_guide/control_plane_raw_channel.md) - Call management-plane APIs directly via the generated Huawei Cloud SDK client; new APIs need only a dependency version bump
 - [SDK User Guides](docs/cn/sdk_user_guide/) - Memory, Code Interpreter, Gateway
 - [CLI User Guides](docs/cn/toolkit_user_guide/) - init, config, deploy, invoke, destroy
 - [Contributing Guide](CONTRIBUTING.md) - Development setup and guidelines
