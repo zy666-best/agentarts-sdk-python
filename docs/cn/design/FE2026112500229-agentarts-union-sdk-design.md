@@ -416,20 +416,47 @@ flowchart LR
 
 #### SF-4 CLI 控制面调用迁移
 
-现状：CLI 的控制面调用集中在 façade `RuntimeClient`，涉及 `RuntimeCommand`、`DeployOperation`、`DestroyOperation`、`InvokeOperation`、`RuntimeResolver`；`SWRServiceClient` 负责镜像构建推送，`LocalRuntimeClient`/`invokeAgentRaw` 负责本地/数据面调用。
+现状（经代码核实，与初稿描述有出入）：CLI 真正的控制面 API 调用只有 **3 处**，均在 `operations` 包内：
 
-目标：将上述**控制面调用**迁移到 raw 通道（`ControlPlaneClient` + 生成 client），CLI 对外命令参数与 stdout 输出保持不变，开发者无感知。
+| 位置 | façade 调用 | 对应生成方法 |
+| --- | --- | --- |
+| `DestroyOperation` | `deleteAgentByName` | `listCoreRuntimes` + `deleteCoreRuntime` |
+| `RuntimeResolver.discoverAccessEndpoint` | `findAgentById` / `findAgentByName` | `showCoreRuntime` / `listCoreRuntimes` |
+| `DeployOperation.createAgentartsRuntime` | `createOrUpdateAgent` | `listCoreRuntimes` + `createCoreRuntime` / `updateCoreRuntime` |
 
-迁移步骤：
+Python 侧对等位置为 `toolkit/operations/runtime/` 下的 `destroy.py` / `deploy.py`，以及 `RuntimeClient` 的相应 façade 方法；CLI 入口在 `toolkit/cli/runtime/`。
 
-1. `RuntimeResolver`：解析 agent/region 后返回 `ControlPlaneClient`，替代 `RuntimeClient` 的控制面用法。
-2. `RuntimeCommand`：`create/list/get/delete` 等改用生成 `*Request`/`*Response`，输出仍序列化为原有 JSON 结构。
-3. `DeployOperation`：镜像构建推送仍用 `SWRServiceClient`；运行时创建/端点创建改用 `ControlPlaneClient`。
-4. `DestroyOperation`：`deleteAgentByName` 改为生成 `listCoreRuntimes`（按名称过滤）+ `deleteCoreRuntime`。
-5. `InvokeOperation`：保持 `invokeAgentRaw`/`LocalRuntimeClient`（数据面/本地），不迁移。
-6. 回归：用黄金输出用例对比迁移前后 CLI stdout（字段/格式一致）。
+更正两点初稿误述：`RuntimeCommand` **不含控制面调用**（全部为 exec/upload/download/session 等数据面操作）；`RuntimeResolver.resolve()` 返回的是**数据面** client（解析 V11/bearer 并 `setDataPlaneEndpoint`），其返回类型不可改为 `ControlPlaneClient`，否则会破坏不迁移的数据面命令。此外 CLI 中大量 `getAgent`/`getAgents` 为**配置查找**，非 API 调用。
+
+目标：在**不改变 CLI 对外命令参数与 stdout 输出**的前提下，将可迁移的控制面调用改用 raw 通道；受上游约束的部分保留 façade 并注明原因。
+
+迁移结论：
+
+1. `DestroyOperation` / Python `operations/runtime/destroy.py` — **两语言均已迁移**，但各自沿用本侧 façade 语义（两侧本就不同）：
+
+   | | Java | Python |
+   | --- | --- | --- |
+   | 查询参数 | `name` + `offset=1, limit=10` | `name` + `match_type="EXACT"`，不带分页 |
+   | 未找到时 | 打印 not found，返回 `true` | 打印 failed，返回 `false` |
+
+   Java 拆为 `listCoreRuntimes` 精确名匹配 + `deleteCoreRuntime(id)`；Python 同构，且生成请求体支持 `match_type`（Java 侧不支持），故 façade 语义可完整保留。两侧 stdout/消息与返回值均不变，各补 5 个黄金输出用例（mock/fake 生成 client，不联网）。回归：Java CLI 104 → 109 通过；Python 新增 5 用例通过。
+2. `RuntimeResolver.discoverAccessEndpoint` — **保留 façade，待上游**。该逻辑读取 `version_detail.invoke_config.access_endpoint`，但 `ShowCoreRuntimeResponse` 未放出该字段（Java/Python 皆无），façade 亦取不到值。**上游补齐 `access_endpoint` 后应迁移**，届时 `invoke` 的 endpoint 自动发现才真正可用。
+3. `DeployOperation` create 分支 — **保留 façade，待上游**。`create.invoke_config` 两侧字段互补且均不完整：Java `CoreRunInvokeConfig` 有 port/protocol/file_transfer_config 而缺 `url_match_type`；Python 专用类仅有 `url_match_type`。CLI 会显式发送 `url_match_type`，迁移将静默丢弃。上游补全为 4 字段并集后可迁移。
+4. `DeployOperation` update 分支 — **保留原样，不迁移**。façade 更新时发送的 `network_config`、`agent_gateway_id` 在上游最新 API 设计中不存在（Java/Python 生成体一致缺失），属**上游接口约束**而非生成缺陷；迁移无法承载这些字段。
+5. `InvokeOperation` — 不迁移（数据面）。
+6. 回归：以黄金输出用例对比迁移前后 CLI stdout（字段/格式一致）。
+
+**CLI 保留 façade 的统一原因**：上述 2/3/4 均依赖上游 SDK 变更（补字段或调整接口设计），而 **AgentArts Java SDK 上游发布当前因采购费用问题阻断，版本停在 3.1.225**，短期内无法通过升级依赖解除。故这些场景暂留 façade，待发布恢复且字段补齐后再迁。
 
 不在范围：SWR 镜像、`LocalRuntimeClient` 本地 dev、`invokeAgentRaw` 数据面、gateway/memory 高层客户端（可后续单独评估）。
+
+**上游待办（解除上述阻塞的前置条件）**：
+
+| 编号 | 位置 | 待改 |
+| --- | --- | --- |
+| U1 | `ShowCoreRuntimeResponse.version_detail.invoke_config` | 补 `access_endpoint`（Java/Python 均缺） |
+| U2 | `create.invoke_config` | 补全为 port / protocol / file_transfer_config / url_match_type 四字段并集 |
+| U3 | `OpsBaseInfo.created_time`、`ListOpsEvaluatorModelsResponseBodyModels.temperature_bottom` | 类型声明由 string 改为整型 / 浮点；当前 Java 反序列化直接失败（HTTP 已 200） |
 
 ```mermaid
 flowchart LR
@@ -791,7 +818,8 @@ SDK不涉及
 
 ## 6.2 升级与回退
 
-- Java 通过 BOM 统一版本，升级仅需调整 `huaweicloud-sdk.version`。
+- Java 通过 BOM 统一版本，升级仅需调整 `huaweicloud-sdk.version`。**注意：AgentArts Java SDK 上游发布当前因采购费用问题阻断，版本停在 3.1.225**；机制虽在，但新增管理面 API 需待发布恢复后才能通过升版本获得。Python 侧不受此限制，两侧能力面短期内会存在差距。
+- 版本号大小不代表内容对齐：Java 3.1.225 与 Python 3.1.224 的模型覆盖面并不一致，判断能力是否对齐需比对具体类与方法，不能依据版本号。
 - Python 通过 `pyproject.toml` 版本约束升级，`uv.lock` 锁定开发实际版本。
 - 回退时降低依赖版本即可；raw 通道为新增能力，不影响存量方法，理论上无需回退。
 - 建议发布前核对 BOM 与 root POM 版本属性一致，并登记 `huaweicloud-sdk-agentarts`。
@@ -858,9 +886,9 @@ SDK不涉及
 | T5 | Node.js 控制面 raw 通道（仓库待提供） | Node.js 仓 | 无 |
 | T6 | 存量回归与只读联调验证 | 多仓 | T2、T4、T5 |
 | T7 | 资料撰写（7 本租户文档） | 资料 | T1、T3、T5 |
-| T8 | CLI 控制面调用迁移到 raw 通道（仅控制面；SWR/数据面/本地 dev 不变；对外参数与输出不变） | agentarts-toolkit-cli | T3 |
+| T8 | CLI 控制面调用迁移到 raw 通道（本轮交付 Destroy；其余保留 façade，见 SF-4） | agentarts-toolkit-cli | T3 |
 
-> T8 说明：迁移范围仅 CLI 的控制面调用（`RuntimeCommand`/`Deploy`/`Destroy`/`Invoke`/`RuntimeResolver` 中调用 `RuntimeClient` 的部分）；SWR 镜像、`LocalRuntimeClient` 本地 dev、`invokeAgentRaw` 数据面保持原实现。对外命令参数与 stdout 输出不变，CLI 使用者无感知；需以黄金输出用例回归。
+> T8 说明：CLI 真正的控制面调用只有 3 处（`DestroyOperation`、`RuntimeResolver.discoverAccessEndpoint`、`DeployOperation.createAgentartsRuntime`）；`RuntimeCommand` 与 `InvokeOperation` 全为数据面，不在范围。本轮交付 `DestroyOperation` 迁移并以 5 个黄金输出用例回归（CLI 104 → 109 通过），对外命令参数与 stdout 输出不变。其余各处保留 façade，原因与解除条件见 SF-4：均依赖上游补字段或接口调整，而 AgentArts Java SDK 上游发布当前阻断（停在 3.1.225），短期无法解除。SWR 镜像、`LocalRuntimeClient` 本地 dev、`invokeAgentRaw` 数据面始终不在范围。
 
 # 9测试建议
 
