@@ -44,16 +44,19 @@ def destroy_agent(
         console.print()
         echo_info("Destroy Agent", f"[cyan]Agent:[/cyan] [white]{agent_name}[/white]\n[cyan]Region:[/cyan] [yellow]{actual_region}[/yellow]")
 
-        from agentarts.sdk.service import RuntimeClient
-        from agentarts.sdk.utils.constant import get_control_plane_endpoint
+        from agentarts.sdk.service import ControlPlaneClient
+        from huaweicloudsdkagentarts.v1 import DeleteCoreRuntimeRequest, ListCoreRuntimesRequest
 
-        verify_ssl = not skip_ssl_verification
-        control_endpoint = get_control_plane_endpoint(actual_region)
-        client = RuntimeClient(control_endpoint=control_endpoint, verify_ssl=verify_ssl)
+        control = ControlPlaneClient(actual_region, verify_ssl=not skip_ssl_verification)
+        listing = control.sync_client.list_core_runtimes(
+            ListCoreRuntimesRequest(name=agent_name, match_type="EXACT")
+        )
+        target = next((item for item in (listing.items or []) if item.name == agent_name), None)
 
-        result = client.delete_agent_by_name(agent_name=agent_name)
-
-        if result:
+        if target is not None:
+            control.sync_client.delete_core_runtime(
+                DeleteCoreRuntimeRequest(runtime_id=target.id)
+            )
             console.print()
             echo_success(f"Agent '{agent_name}' destroyed successfully")
             return True

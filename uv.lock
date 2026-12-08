@@ -2131,13 +2131,13 @@ wheels = [
 
 [[package]]
 name = "huaweicloudsdkagentarts"
-version = "3.1.224"
+version = "3.1.225"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "huaweicloudsdkcore" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/da/ae/6556d54667200007be1bb925d8d87778250d0d047555d7c735066c01a676/huaweicloudsdkagentarts-3.1.224-py3-none-any.whl", hash = "sha256:a695bc5ccce9afc32a27bd020aa6ed5f919be92e4f2e034ed7a65ec549346f77", size = 1687181, upload-time = "2026-11-26T08:01:36.628Z" },
+    { url = "https://files.pythonhosted.org/packages/34/0f/10dc5d02f81d6a12c4c1591b7c7bbfc1094f47de108cafc25ebd40a495ea/huaweicloudsdkagentarts-3.1.225-py3-none-any.whl", hash = "sha256:89790e322c525ae4ca50d32fe66e1ec33a45a17503583fbde0baca800fb12d20", size = 2197058, upload-time = "2026-12-03T09:18:23.087Z" },
 ]
 
 [[package]]
@@ -2153,7 +2153,7 @@ wheels = [
 
 [[package]]
 name = "huaweicloudsdkcore"
-version = "3.1.224"
+version = "3.1.225"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -2165,7 +2165,7 @@ dependencies = [
     { name = "six" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/00/3eef56f6a2c5b25bc01c511b7902f52a8cd7b051981709eee86e920f4a5d/huaweicloudsdkcore-3.1.224-py3-none-any.whl", hash = "sha256:3e09629427190afbfde807c824d92ebc5a5c64cc35a72710d77fd94b4d358d4b", size = 79200, upload-time = "2026-11-26T08:02:40.182Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/90/6f439ca0c9fb598a4395ad41535605c04735b0e18ec073ace5ccbacba115/huaweicloudsdkcore-3.1.225-py3-none-any.whl", hash = "sha256:780955c157a8c86112ae810ab4bc2ba011a194b84360af8dce7e755c790c4b78", size = 79199, upload-time = "2026-12-03T09:19:23.074Z" },
 ]
 
 [[package]]
