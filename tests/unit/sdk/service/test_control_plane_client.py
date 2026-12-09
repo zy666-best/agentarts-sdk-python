@@ -121,3 +121,13 @@ def test_construction_log_omits_secrets(creds_env, caplog):
     assert REGION in text
     assert EXPECTED_ENDPOINT in text
     assert "retry_times=2" in text
+
+
+def test_unreachable_endpoint_raises_sdk_error(creds_env):
+    """FE ch.9: an invalid endpoint surfaces as an upstream SDK error, not a swallowed one."""
+    from huaweicloudsdkagentarts.v1 import ListCoreRuntimesRequest
+    from huaweicloudsdkcore.exceptions.exceptions import SdkException
+
+    cp = ControlPlaneClient(REGION, endpoint="https://127.0.0.1:1", timeout=1.0)
+    with pytest.raises(SdkException):
+        cp.sync_client.list_core_runtimes(ListCoreRuntimesRequest(limit=1))
