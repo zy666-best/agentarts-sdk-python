@@ -248,6 +248,8 @@ if __name__ == "__main__":
 | get_space | **show_core_space** | 获取记忆空间详情 |
 | update_space | **update_core_space** | 更新记忆空间 |
 | delete_space | **delete_core_space** | 删除记忆空间 |
+| list_memories | **list_core_space_memories** | 查询记忆列表 |
+| create_api_key | **create_core_space_api_key** | 创建 API Key |
 
 **表2** 记忆空间管理方法请求与响应类
 
@@ -258,6 +260,8 @@ if __name__ == "__main__":
 | show_core_space | ShowCoreSpaceRequest | ShowCoreSpaceResponse |
 | update_core_space | UpdateCoreSpaceRequest | UpdateCoreSpaceResponse |
 | delete_core_space | DeleteCoreSpaceRequest | DeleteCoreSpaceResponse |
+| list_core_space_memories | ListCoreSpaceMemoriesRequest | ListCoreSpaceMemoriesResponse |
+| create_core_space_api_key | CreateCoreSpaceApiKeyRequest | CreateCoreSpaceApiKeyResponse |
 
 字段说明、是否必选、取值范围请参见API参考中对应接口页，例如[创建记忆空间](https://support.huaweicloud.com/api-agentarts/CreateCoreSpace.html)。
 
@@ -290,7 +294,31 @@ for item in resp.spaces or []:
     print(item.name)
 ```
 
-会话管理、消息管理、记忆检索等方法的调用方式不变，无需修改。
+**查询记忆列表**
+
+```python
+from huaweicloudsdkagentarts.v1 import ListCoreSpaceMemoriesRequest
+
+resp = cp.sync_client.list_core_space_memories(
+    ListCoreSpaceMemoriesRequest(space_id="your_space_id", limit=10)
+)
+print(resp.body.total)
+for item in resp.body.items or []:
+    print(item)
+```
+
+**创建 API Key**
+
+```python
+from huaweicloudsdkagentarts.v1 import CreateCoreSpaceApiKeyRequest
+
+resp = cp.sync_client.create_core_space_api_key(CreateCoreSpaceApiKeyRequest())
+print(resp.id)
+```
+
+响应中的`api_key`为密钥明文，请妥善保存，避免打印或写入日志。
+
+会话管理、消息管理、记忆检索等数据面方法的调用方式不变，无需修改。
 
 ---
 
