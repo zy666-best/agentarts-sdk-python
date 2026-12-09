@@ -83,6 +83,87 @@ if list_result.success:
         print(f"- {gateway.get('name')} (ID: {gateway.get('gateway_id')})")
 ```
 
+## 管理面方法调用
+
+> **须知**
+>
+> 为与华为云SDK保持同步更新，管理面方法的调用方式发生变更，需使用请求类构造参数，调用后返回对应的响应类。原有调用方式暂时保留，后续不再更新，计划下线，建议您尽快完成切换。
+
+**表1** 管理面方法对照
+
+| 存量方法（暂时保留） | 新方法 | 说明 |
+| --- | --- | --- |
+| create_gateway | **create_core_gateway** | 创建网关 |
+| update_gateway | **update_core_gateway** | 更新网关 |
+| delete_gateway | **delete_core_gateway** | 删除网关 |
+| get_gateway | **show_core_gateway** | 获取网关详情 |
+| list_gateways | **list_core_gateways** | 查询网关列表 |
+| create_gateway_target | **create_core_gateway_target** | 创建网关目标 |
+| update_gateway_target | **update_core_gateway_target** | 更新网关目标 |
+| delete_gateway_target | **delete_core_gateway_target** | 删除网关目标 |
+| get_gateway_target | **show_core_gateway_target** | 获取网关目标详情 |
+| list_gateway_targets | **list_core_gateway_targets** | 查询网关目标列表 |
+
+**表2** 管理面方法请求与响应类
+
+| 新方法 | 请求类 | 响应类 | 参数说明 |
+| --- | --- | --- | --- |
+| create_core_gateway | CreateCoreGatewayRequest | CreateCoreGatewayResponse | [创建网关](https://support.huaweicloud.com/api-agentarts/CreateCoreGateway.html) |
+| update_core_gateway | UpdateCoreGatewayRequest | UpdateCoreGatewayResponse | [网关](https://support.huaweicloud.com/api-agentarts/agentarts_07_0028.html) |
+| delete_core_gateway | DeleteCoreGatewayRequest | DeleteCoreGatewayResponse | 同上 |
+| show_core_gateway | ShowCoreGatewayRequest | ShowCoreGatewayResponse | 同上 |
+| list_core_gateways | ListCoreGatewaysRequest | ListCoreGatewaysResponse | 同上 |
+| create_core_gateway_target | CreateCoreGatewayTargetRequest | CreateCoreGatewayTargetResponse | [创建网关目标](https://support.huaweicloud.com/api-agentarts/CreateCoreGatewayTarget.html) |
+| update_core_gateway_target | UpdateCoreGatewayTargetRequest | UpdateCoreGatewayTargetResponse | [网关](https://support.huaweicloud.com/api-agentarts/agentarts_07_0028.html) |
+| delete_core_gateway_target | DeleteCoreGatewayTargetRequest | DeleteCoreGatewayTargetResponse | 同上 |
+| show_core_gateway_target | ShowCoreGatewayTargetRequest | ShowCoreGatewayTargetResponse | 同上 |
+| list_core_gateway_targets | ListCoreGatewayTargetsRequest | ListCoreGatewayTargetsResponse | 同上 |
+
+字段说明、是否必选、取值范围请参见[API参考](https://support.huaweicloud.com/api-agentarts/agentarts_07_0028.html)中对应接口页。
+
+**创建网关**
+
+```python
+from agentarts.sdk.service import ControlPlaneClient
+from huaweicloudsdkagentarts.v1 import (
+    CreateCoreGatewayRequest,
+    CreateCoreGatewayRequestBody,
+)
+
+cp = ControlPlaneClient("cn-southwest-2")
+resp = cp.sync_client.create_core_gateway(
+    CreateCoreGatewayRequest(
+        body=CreateCoreGatewayRequestBody(name="your_gateway_name")
+    )
+)
+print(resp.gateway_id)
+```
+
+**查询网关列表**
+
+```python
+from huaweicloudsdkagentarts.v1 import ListCoreGatewaysRequest
+
+resp = cp.sync_client.list_core_gateways(ListCoreGatewaysRequest(limit=10))
+print(resp.total)
+for item in resp.gateways or []:
+    print(item.gateway_id, item.name)
+```
+
+**删除网关**
+
+```python
+from huaweicloudsdkagentarts.v1 import DeleteCoreGatewayRequest
+
+cp.sync_client.delete_core_gateway(
+    DeleteCoreGatewayRequest(gateway_id="your_gateway_id")
+)
+```
+
+网关会话、工具调用等数据面方法的调用方式不变，无需修改。
+
+---
+
 ## API 参考
 
 ### GatewayClient 类
@@ -103,6 +184,9 @@ GatewayClient(verify_ssl: bool = True)
 - 默认启用 SSL 验证（verify_ssl=True）
 
 ### 网关管理方法
+
+> 存量方法，后续不再更新，计划下线。建议改用新方法，请参见[管理面方法调用](#管理面方法调用)。
+
 
 #### create_gateway
 
@@ -237,6 +321,9 @@ list_gateways(
 **返回值**：`RequestResult` 对象
 
 ### 目标管理方法
+
+> 存量方法，后续不再更新，计划下线。建议改用新方法，请参见[管理面方法调用](#管理面方法调用)。
+
 
 #### create_gateway_target
 

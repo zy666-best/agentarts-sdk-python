@@ -233,6 +233,67 @@ if __name__ == "__main__":
     session_mode_example()
 ```
 
+## 管理面方法调用
+
+> **须知**
+>
+> 为与华为云SDK保持同步更新，记忆空间管理方法的调用方式发生变更，需使用请求类构造参数，调用后返回对应的响应类。原有调用方式暂时保留，后续不再更新，计划下线，建议您尽快完成切换。
+
+**表1** 记忆空间管理方法对照
+
+| 存量方法（暂时保留） | 新方法 | 说明 |
+| --- | --- | --- |
+| create_space | **create_core_space** | 创建记忆空间 |
+| list_spaces | **list_core_spaces** | 查询记忆空间列表 |
+| get_space | **show_core_space** | 获取记忆空间详情 |
+| update_space | **update_core_space** | 更新记忆空间 |
+| delete_space | **delete_core_space** | 删除记忆空间 |
+
+**表2** 记忆空间管理方法请求与响应类
+
+| 新方法 | 请求类 | 响应类 |
+| --- | --- | --- |
+| create_core_space | CreateCoreSpaceRequest | CreateCoreSpaceResponse |
+| list_core_spaces | ListCoreSpacesRequest | ListCoreSpacesResponse |
+| show_core_space | ShowCoreSpaceRequest | ShowCoreSpaceResponse |
+| update_core_space | UpdateCoreSpaceRequest | UpdateCoreSpaceResponse |
+| delete_core_space | DeleteCoreSpaceRequest | DeleteCoreSpaceResponse |
+
+字段说明、是否必选、取值范围请参见API参考中对应接口页，例如[创建记忆空间](https://support.huaweicloud.com/api-agentarts/CreateCoreSpace.html)。
+
+**创建记忆空间**
+
+```python
+from agentarts.sdk.service import ControlPlaneClient
+from huaweicloudsdkagentarts.v1 import (
+    CreateCoreSpaceRequest,
+    CreateCoreSpaceRequestBody,
+)
+
+cp = ControlPlaneClient("cn-southwest-2")
+resp = cp.sync_client.create_core_space(
+    CreateCoreSpaceRequest(
+        body=CreateCoreSpaceRequestBody(name="your_space_name")
+    )
+)
+print(resp.body)
+```
+
+**查询记忆空间列表**
+
+```python
+from huaweicloudsdkagentarts.v1 import ListCoreSpacesRequest
+
+resp = cp.sync_client.list_core_spaces(ListCoreSpacesRequest(limit=10))
+print(resp.total)
+for item in resp.spaces or []:
+    print(item.name)
+```
+
+会话管理、消息管理、记忆检索等方法的调用方式不变，无需修改。
+
+---
+
 ## API 参考
 
 ### MemoryClient 类
@@ -256,6 +317,9 @@ MemoryClient(region_name="cn-southwest-2", api_key=None)
 - `HUAWEICLOUD_SDK_MEMORY_API_KEY`：数据面 API 密钥（可选，也可通过参数传入）
 
 #### Space 管理方法
+
+> 存量方法，后续不再更新，计划下线。建议改用新方法，请参见[管理面方法调用](#管理面方法调用)。
+
 
 ##### create_space
 

@@ -389,11 +389,11 @@ agentarts invoke '{"message": "Hello, AgentArts!"}'
 agentarts destroy
 ```
 
-## Control Plane (Raw Channel)
+## Management Plane API Changes
 
-Management-plane APIs are exposed through `ControlPlaneClient`, which hands back the generated
-Huawei Cloud SDK client as-is. New upstream APIs become callable by bumping the
-`huaweicloudsdkagentarts` version alone — no wrapper methods to write.
+To stay in sync with the Huawei Cloud SDK, management-plane APIs now take a request object and
+return a response object. The previous call style still works but is no longer updated and will
+be retired; please migrate when convenient.
 
 ```python
 from agentarts.sdk.service import ControlPlaneClient
@@ -404,9 +404,9 @@ resp = cp.sync_client.list_core_runtimes(ListCoreRuntimesRequest(limit=10))
 print(resp.total)
 ```
 
-Existing high-level clients keep their signatures and return types. Data-plane calls
-(`/invocations`, streaming, file transfer) are unchanged.
-See the [Control Plane Raw Channel guide](docs/cn/sdk_user_guide/control_plane_raw_channel.md).
+Existing high-level clients keep their signatures and return types. Agent invocation, streaming
+and file transfer are unchanged.
+See the [management plane migration guide](docs/cn/sdk_user_guide/management_plane_migration.md).
 
 ## CLI Commands Reference
 
@@ -479,7 +479,7 @@ Refer to [Huawei Cloud AgentArts Documentation](https://docs.huaweicloud.com/age
 
 ## Documentation
 
-- [Control Plane Raw Channel](docs/cn/sdk_user_guide/control_plane_raw_channel.md) - Call management-plane APIs directly via the generated Huawei Cloud SDK client; new APIs need only a dependency version bump
+- [Management Plane Migration](docs/cn/sdk_user_guide/management_plane_migration.md) - Updated call style for management-plane APIs; the previous style is retained but no longer updated
 - [SDK User Guides](docs/cn/sdk_user_guide/) - Memory, Code Interpreter, Gateway
 - [CLI User Guides](docs/cn/toolkit_user_guide/) - init, config, deploy, invoke, destroy
 - [Contributing Guide](CONTRIBUTING.md) - Development setup and guidelines
