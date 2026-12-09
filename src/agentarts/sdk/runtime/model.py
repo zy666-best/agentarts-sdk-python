@@ -11,10 +11,11 @@ from enum import Enum
 SESSION_HEADER = "x-hw-agentarts-session-id"
 ACCESS_TOKEN_HEADER = "X-HW-AgentGateway-Workload-Access-Token"
 USER_ID_HEADER = "X-HW-AgentGateway-User-Id"
-
+MCP_SESSION_ID_HEADER = "Mcp-Session-Id"
+    
 CUSTOM_HEADER_PREFIX = "X-Hw-AgentArts-Runtime-Custom-"
 
-MCP_PROTOCOL_VERSION_HEADER ="Mcp-Protocal-Version"
+MCP_PROTOCOL_VERSION_HEADER ="Mcp-Protocol-Version"
 MCP_PROTOCOL_VERSIONS = frozenset({"2025-03-26","2025-06-18","2025-11-25"})
 
 
