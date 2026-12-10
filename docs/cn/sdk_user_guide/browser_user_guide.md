@@ -34,7 +34,7 @@ export HUAWEICLOUD_SDK_BROWSER_API_KEY="your-api-key"
 
 也可以在调用时通过 `api_key` 参数传入。浏览器资源创建时 `auth_type` 为 `IAM` 的，数据面方法使用 IAM 认证，无需传入 `api_key`。
 
-更多环境变量说明请参见[环境变量配置](environment_variables.md)。
+更多环境变量说明请参见环境变量配置。
 
 ## 管理面方法调用
 
@@ -54,7 +54,7 @@ cp = ControlPlaneClient("cn-southwest-2")
 
 **表1** 存量管理面方法对照
 
-`Browser` 类（`from agentarts.sdk import Browser`）提供的以下存量管理面方法暂时保留：
+`Browser` 严格定位为**数据面客户端**，仅提供会话与浏览器自动化操作；管理面（浏览器/Profile）统一使用 `ControlPlaneClient`。下表为 `Browser` 的存量管理面方法对照，仅为兼容保留，不推荐使用：
 
 | 存量管理面方法（暂时保留） | 新方法 | 说明 |
 | --- | --- | --- |
@@ -363,4 +363,4 @@ with browser_session(
 ## 相关文档
 
 - [管理面API调用方式变更说明](management_plane_migration.md)
-- [环境变量配置](environment_variables.md)
+- 环境变量配置

@@ -34,91 +34,82 @@ export HUAWEICLOUD_SDK_SK="your-secret-key"
 ### 基本用法示例
 
 ```python
-from agentarts.sdk import CustomModelProviderClient
-
-# 初始化客户端
-client = CustomModelProviderClient()
-
-# 创建模型提供商
-provider_result = client.create_model_provider(
-    name="my-provider",
-    base_url="https://example.com/v1",
-    credential_configuration={
-        "provider_configuration": {
-            "credential_provider_type": "api_key",
-            "credential_provider": {
-                "api_key_credential_provider": {
-                    "provider_name": "my-provider-key",
-                    "credential_location": "header",
-                }
-            },
-        }
-    },
-    description="我的模型提供商",
+from agentarts.sdk.service import ControlPlaneClient
+from huaweicloudsdkagentarts.v1 import (
+    CreateCustomModelProviderRequest,
+    CreateCustomModelProviderRequestBody,
+    CreateCustomModelProviderModelRequest,
+    CreateCustomModelProviderModelRequestBody,
+    CreateModelProxyRequest,
+    CreateModelProxyRequestBody,
+    ListCustomModelProvidersRequest,
+    ListCustomModelProviderModelsRequest,
+    ListModelManagementQuotasRequest,
 )
 
-provider_id = None
-if provider_result.success:
-    provider_id = provider_result.data.get("id")
-    print(f"模型提供商创建成功，ID: {provider_id}")
-else:
-    print(f"创建模型提供商失败: {provider_result.error}")
+cp = ControlPlaneClient("cn-southwest-2")
+
+# 创建模型提供商
+provider = cp.sync_client.create_custom_model_provider(
+    CreateCustomModelProviderRequest(
+        body=CreateCustomModelProviderRequestBody(
+            name="my-provider",
+            base_url="https://example.com/v1",
+            credential_configuration={
+                "provider_configuration": {
+                    "credential_provider_type": "api_key",
+                    "credential_provider": {
+                        "api_key_credential_provider": {
+                            "provider_name": "my-provider-key",
+                            "credential_location": "header",
+                        }
+                    },
+                }
+            },
+            description="我的模型提供商",
+        )
+    )
+)
+provider_id = provider.id
 
 # 创建模型服务
-model_id = None
-if provider_id is not None:
-    model_result = client.create_model(
+model = cp.sync_client.create_custom_model_provider_model(
+    CreateCustomModelProviderModelRequest(
         model_provider_id=provider_id,
-        model="qwen2.5-72b",
-        model_service_name="my-model",
-        type_=["completions"],
-        protocol="openai",
-        description="我的模型服务",
+        body=CreateCustomModelProviderModelRequestBody(
+            model="qwen2.5-72b",
+            model_service_name="my-model",
+            type=["completions"],
+            protocol="openai",
+            description="我的模型服务",
+        ),
     )
-
-    if model_result.success:
-        model_id = model_result.data.get("id")
-        print(f"模型服务创建成功，ID: {model_id}")
-    else:
-        print(f"创建模型服务失败: {model_result.error}")
+)
+print(model.id)
 
 # 创建模型代理
-gateway_id = None
-if provider_id is not None:
-    proxy_result = client.create_model_proxy(
-        custom_model_provider_id=provider_id,
-        description="我的模型代理",
-        agency_name="AgentArtsCoreGateway",
+proxy = cp.sync_client.create_model_proxy(
+    CreateModelProxyRequest(
+        body=CreateModelProxyRequestBody(
+            custom_model_provider_id=provider_id,
+            description="我的模型代理",
+            agency_name="AgentArtsCoreGateway",
+        )
     )
+)
+print(proxy.gateway_id)
 
-    if proxy_result.success:
-        gateway_id = proxy_result.data.get("gateway_id")
-        print(f"模型代理创建成功，ID: {gateway_id}")
-    else:
-        print(f"创建模型代理失败: {proxy_result.error}")
-
-# 列出模型提供商
-list_result = client.list_model_providers()
-if list_result.success:
-    print(f"总模型提供商数: {list_result.data.get('total', 0)}")
-    for provider in list_result.data.get("model_providers", []):
-        print(f"- {provider.get('name')} (ID: {provider.get('id')})")
-
-# 列出模型服务
-if provider_id is not None:
-    models_result = client.list_models(model_provider_id=provider_id)
-    if models_result.success:
-        print(f"总模型服务数: {models_result.data.get('total', 0)}")
-        for model in models_result.data.get("models", []):
-            print(f"- {model.get('model_service_name')} (ID: {model.get('id')})")
-
-# 查询模型管理配额
-quotas_result = client.list_model_management_quotas()
-if quotas_result.success:
-    print(f"配额总数: {quotas_result.data.get('total', 0)}")
-    for quota in quotas_result.data.get("quotas", []):
-        print(f"- {quota.get('type')}: {quota.get('used')}/{quota.get('quota')}")
+# 查询模型提供商、模型服务与配额
+providers = cp.sync_client.list_custom_model_providers(ListCustomModelProvidersRequest(limit=10))
+print(providers.total)
+models = cp.sync_client.list_custom_model_provider_models(
+    ListCustomModelProviderModelsRequest(model_provider_id=provider_id, limit=10)
+)
+print(models.total)
+quotas = cp.sync_client.list_model_management_quotas(ListModelManagementQuotasRequest())
 ```
+
+> **客户端定位**：`CustomModelProviderClient` 是管理面旧封装，新增代码请统一使用 `ControlPlaneClient`；下文 `CustomModelProviderClient` 方法仅作存量对照，后续下线。
 
 ## 管理面方法调用
 
@@ -603,23 +594,24 @@ list_model_management_quotas(
 
 ```python
 import logging
-from agentarts.sdk import CustomModelProviderClient
+from agentarts.sdk.service import ControlPlaneClient
+from huaweicloudsdkagentarts.v1 import CreateCustomModelProviderRequest, CreateCustomModelProviderRequestBody
 
 try:
-    client = CustomModelProviderClient()
-    result = client.create_model_provider(
-        name="my-provider",
-        base_url="https://example.com/v1",
-        credential_configuration={"provider_configuration": {}},
+    cp = ControlPlaneClient("cn-southwest-2")
+    resp = cp.sync_client.create_custom_model_provider(
+        CreateCustomModelProviderRequest(
+            body=CreateCustomModelProviderRequestBody(
+                name="my-provider",
+                base_url="https://example.com/v1",
+                credential_configuration={"provider_configuration": {}},
+            )
+        )
     )
-
-    if not result.success:
-        logging.error(f"创建模型提供商失败: {result.error}")
-
+    print(resp.id)
 except ValueError as e:
     # 参数验证错误（如更新时未提供任何参数、委托创建失败）
     logging.error(f"参数错误: {e}")
-
 except Exception as e:
     # 网络、认证或其他系统错误
     logging.error(f"系统错误: {e}")

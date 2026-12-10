@@ -48,7 +48,7 @@ Memory 数据面端点可以通过以下方式配置（按优先级排序）：
 
 3. **默认值**：SDK 内置默认端点 `https://memory.{region}.huaweicloud-agentarts.com`
 
-> **Note:** 更多环境变量配置请参考 [环境变量配置指南](environment_variables.md)。
+> **Note:** 更多环境变量配置请参考 环境变量配置指南。
 
 ### API Key 配置
 
@@ -77,6 +77,8 @@ Memory SDK 提供两种使用模式：
 | Client 模式 | 功能完整的客户端 | 需要控制所有操作的应用场景 |
 | Session 模式 | 基于绑定的会话进行记忆管理 | 特定用户/对话场景 |
 
+> **客户端定位**：`MemoryClient` 是**数据面客户端**，仅用于会话、消息与记忆读写；记忆空间（Space）、API Key 等**管理面操作统一使用 `ControlPlaneClient`**。
+
 ## 快速开始
 
 ### Client 模式示例
@@ -84,80 +86,70 @@ Memory SDK 提供两种使用模式：
 ```python
 import os
 import time
+from agentarts.sdk.service import ControlPlaneClient
+from huaweicloudsdkagentarts.v1 import (
+    CreateCoreSpaceRequest,
+    CreateCoreSpaceRequestBody,
+    ListCoreSpaceMemoriesRequest,
+)
 from agentarts.sdk.memory import MemoryClient
-from agentarts.sdk.memory.inner.config import TextMessage
+from agentarts.sdk.memory.inner.config import TextMessage, MemorySearchFilter
 
-# 验证环境变量
 assert os.getenv('HUAWEICLOUD_SDK_AK'), "请设置 HUAWEICLOUD_SDK_AK"
 assert os.getenv('HUAWEICLOUD_SDK_SK'), "请设置 HUAWEICLOUD_SDK_SK"
 
 def client_mode_example():
-    """Client 模式完整示例"""
-    
-    # 1. 创建 Space
-    with MemoryClient() as client:
-        print("创建记忆空间...")
-        space = client.create_space(
-            name="my-memory-space",
-            message_ttl_hours=168,
-            description="示例记忆空间",
-            memory_strategies_builtin=["semantic", "user_preference", "episodic"]
-        )
-        space_id = space.id
-        print(f"Space ID: {space_id}")
-        print(f"API Key ID: {space.api_key_id}")
+    """Client 模式完整示例：管理面用 ControlPlaneClient，数据面用 MemoryClient"""
 
-        # 2. 创建会话
-        print("\n创建会话...")
+    # 1. 创建 Space（管理面，统一使用 ControlPlaneClient）
+    cp = ControlPlaneClient("cn-southwest-2")
+    space = cp.sync_client.create_core_space(
+        CreateCoreSpaceRequest(
+            body=CreateCoreSpaceRequestBody(
+                name="my-memory-space",
+                description="示例记忆空间",
+                message_ttl_hours=168,
+                memory_strategies_builtin=["semantic", "user_preference", "episodic"],
+            )
+        )
+    )
+    space_id = space.id
+    print(f"Space ID: {space_id}")
+
+    # 2~4. 数据面：会话、消息读写使用 MemoryClient
+    with MemoryClient() as client:
         session_data = client.create_memory_session(
             space_id=space_id,
             actor_id="user-001",
-            assistant_id="assistant-001"
+            assistant_id="assistant-001",
         )
         session_id = session_data.id
         print(f"Session ID: {session_id}")
 
-        # 3. 添加消息
-        print("\n添加对话消息...")
         messages = [
-            TextMessage(
-                role="user",
-                content="你好，我想了解机器学习的基础知识",
-                actor_id="user-001"
-            ),
-            TextMessage(
-                role="assistant",
-                content="机器学习是人工智能的一个分支，主要研究如何让计算机从数据中学习规律。",
-                actor_id="assistant-001"
-            )
+            TextMessage(role="user", content="你好，我想了解机器学习的基础知识", actor_id="user-001"),
+            TextMessage(role="assistant", content="机器学习是人工智能的一个分支，主要研究如何让计算机从数据中学习规律。", actor_id="assistant-001"),
         ]
-        
-        client.add_messages(
-            space_id=space_id,
-            session_id=session_id,
-            messages=messages
-        )
+        client.add_messages(space_id=space_id, session_id=session_id, messages=messages)
         print("消息添加成功")
 
-        # 4. 等待记忆生成
         print("\n等待记忆系统处理...")
         time.sleep(30)
 
-        # 5. 查询记忆
-        print("\n查询记忆列表...")
-        memories = client.list_memories(space_id=space_id, limit=10)
-        print(f"发现 {len(memories.items)} 条记忆")
+        # 5. 查询记忆列表（管理面，统一使用 ControlPlaneClient）
+        memories = cp.sync_client.list_core_space_memories(
+            ListCoreSpaceMemoriesRequest(space_id=space_id, limit=10)
+        )
+        print(f"发现 {len(memories.items or [])} 条记忆")
 
-        # 6. 搜索记忆
-        print("\n搜索相关记忆...")
-        from agentarts.sdk.memory.inner.config import MemorySearchFilter
+        # 6. 搜索记忆（数据面）
         search_results = client.search_memories(
             space_id=space_id,
-            filters=MemorySearchFilter(query="机器学习", top_k=3)
+            filters=MemorySearchFilter(query="机器学习", top_k=3),
         )
         print(f"找到 {len(search_results.results)} 条相关记忆")
 
-        return space_id, session_id
+    return space_id, session_id
 
 if __name__ == "__main__":
     client_mode_example()
@@ -168,66 +160,61 @@ if __name__ == "__main__":
 ```python
 import os
 import time
+from agentarts.sdk.service import ControlPlaneClient
+from huaweicloudsdkagentarts.v1 import CreateCoreSpaceRequest, CreateCoreSpaceRequestBody
 from agentarts.sdk.memory import MemoryClient
 from agentarts.sdk.memory.session import MemorySession
-from agentarts.sdk.memory.inner.config import TextMessage
+from agentarts.sdk.memory.inner.config import TextMessage, MemorySearchFilter
 
-# 验证环境变量
 assert os.getenv('HUAWEICLOUD_SDK_AK'), "请设置 HUAWEICLOUD_SDK_AK"
 assert os.getenv('HUAWEICLOUD_SDK_SK'), "请设置 HUAWEICLOUD_SDK_SK"
 
 def session_mode_example():
-    """Session 模式完整示例"""
-    
-    # 1. 创建 Space
-    with MemoryClient() as client:
-        print("创建记忆空间...")
-        space = client.create_space(
-            name="session-mode-space",
-            message_ttl_hours=168,
-            description="Session 模式示例空间",
-            memory_strategies_builtin=["semantic", "user_preference"]
-        )
-        space_id = space.id
-        print(f"Space ID: {space_id}")
+    """Session 模式完整示例：管理面用 ControlPlaneClient，数据面用 MemorySession"""
 
-        # 2. 创建并绑定会话
-        print("\n创建并绑定会话...")
+    # 1. 创建 Space（管理面，统一使用 ControlPlaneClient）
+    cp = ControlPlaneClient("cn-southwest-2")
+    space = cp.sync_client.create_core_space(
+        CreateCoreSpaceRequest(
+            body=CreateCoreSpaceRequestBody(
+                name="session-mode-space",
+                description="Session 模式示例空间",
+                message_ttl_hours=168,
+                memory_strategies_builtin=["semantic", "user_preference"],
+            )
+        )
+    )
+    space_id = space.id
+    print(f"Space ID: {space_id}")
+
+    # 2~6. 数据面：会话、消息、记忆读写使用 MemorySession
+    with MemoryClient():
         session = MemorySession(
             space_id=space_id,
             actor_id="user-002",
-            assistant_id="assistant-002"
+            assistant_id="assistant-002",
         )
         print(f"Session ID: {session.session_id}")
 
-        # 3. 添加消息
-        print("\n添加对话消息...")
         messages = [
             TextMessage(role="user", content="我是一名 Python 开发者"),
-            TextMessage(role="assistant", content="Python 是一门优秀的编程语言！")
+            TextMessage(role="assistant", content="Python 是一门优秀的编程语言！"),
         ]
-        
         session.add_messages(messages)
         print("消息添加成功")
 
-        # 4. 等待记忆生成
         print("\n等待记忆系统处理...")
         time.sleep(30)
 
-        # 5. 查询记忆
-        print("\n查询记忆列表...")
         memories = session.list_memories(limit=10)
         print(f"发现 {len(memories.items)} 条记忆")
 
-        # 6. 搜索记忆
-        print("\n搜索相关记忆...")
-        from agentarts.sdk.memory.inner.config import MemorySearchFilter
         search_results = session.search_memories(
-            filters=MemorySearchFilter(query="Python", top_k=3)
+            filters=MemorySearchFilter(query="Python", top_k=3),
         )
         print(f"找到 {len(search_results.results)} 条相关记忆")
 
-        return space_id, session.session_id
+    return space_id, session.session_id
 
 if __name__ == "__main__":
     session_mode_example()
@@ -669,16 +656,18 @@ Session 模式下的方法与 Client 模式类似，但自动使用绑定的 spa
 
 ```python
 import logging
-from agentarts.sdk.memory import MemoryClient
+from agentarts.sdk.service import ControlPlaneClient
+from huaweicloudsdkagentarts.v1 import CreateCoreSpaceRequest, CreateCoreSpaceRequestBody
 
 try:
-    with MemoryClient() as client:
-        space = client.create_space(name="test-space")
-        
+    cp = ControlPlaneClient("cn-southwest-2")
+    space = cp.sync_client.create_core_space(
+        CreateCoreSpaceRequest(body=CreateCoreSpaceRequestBody(name="test-space"))
+    )
+    print(space.id)
 except ValueError as e:
     # 参数验证错误
     logging.error(f"参数错误: {e}")
-    
 except Exception as e:
     # 网络、认证或其他系统错误
     logging.error(f"系统错误: {e}")
