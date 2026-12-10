@@ -736,13 +736,13 @@ SDK不涉及
  | --- | --- |
  | 生成包 `agentarts`（Java/Python） | 无日志（无 Logger/logger 引用），调用全部经 core 发出 |
  | HuaweiCloud core（Java） | **有访问日志**：`HcClient.printAccessLog`（`HcClient.java:611`）经 `HuaweiCloud-SDK-Access` 以 INFO 输出 method/URL/status/content-length/`X-Request-Id`/耗时 ms；**有重试日志**：`SyncInvoker` INFO 输出第几次重试、延迟、上限；另有解析/凭据/DNS 重试日志 |
- | HuaweiCloud core（Python） | 无访问日志；`exception_handler` 以 ERROR 区分 SslHandShake / HostUnreachable / Connection，并输出 RetryError 终态；另有凭据日志 |
+ | HuaweiCloud core（Python） | **访问日志已实现但默认静默**：`http_handler.default_response_handler` 以 INFO 输出 method/url/status/content-length/elapsed/`X-Request-Id`，格式与 Java 一致；但 logger 名为 `HuaweiCloud-SDK-<Client>`、`propagate=False` 且不加 handler（`client.py:221-223`），**只有调用 `with_stream_log`/`with_file_log` 才可见**。另有 `exception_handler` 以 ERROR 区分 SslHandShake / HostUnreachable / Connection 并输出 RetryError 终态 |
  | AgentArts SDK 业务模块 | runtime/identity/gateway/memory/tools/CLI 有业务日志 |
  | **新增 `ControlPlaneClient`（Java/Python）** | **已补构造日志**（region/endpoint/timeout/retryTimes/SSL/凭据类型名/生成包版本，不含 AK/SK） |
  
  
  
- 结论（2026-12-10 按源码与端到端实测修正）：**上游 core 并非静默**——Java 侧请求摘要与重试打印已齐备，Python 侧连接失败分类已齐备。原先"生成包静默、需自建观测体系"的判断不成立。真实缺口只有三项，见 6.1.5。
+ 结论（2026-12-10 按源码与端到端实测修正）：**上游 core 并非静默**——Java 侧请求摘要与重试打印已齐备；Python 侧请求摘要**已实现但默认静默**，连接失败分类已齐备。原先"生成包静默、需自建观测体系"的判断不成立。真实缺口只有三项，见 6.1.5。
  
 - ### 6.1.2 需补充的观测日志
  
@@ -751,7 +751,7 @@ SDK不涉及
  | 已完成 | 构造日志 | region、endpoint、timeout、retryTimes、SSL 模式、凭据来源类型（不打 AK/SK）、生成包版本 | 构造完成时 INFO |
  | L1 | 使重试真正生效 | Java CLI 直调生成 client、从未经 `withRetry`，`retryTimes` 是死配置；改为经 `withRetry` 后，重试打印由上游 `SyncInvoker` 输出 | 上游 INFO |
  | L2 | 关键失败打印 | 操作名、endpoint、失败类型（超时/连接/SSL/服务端错误）、配置的超时与重试值、requestId（若有） | 超时/连接 WARN，最终失败 ERROR |
- | L3 | Python 请求摘要 | method、path、status、requestId、耗时（对齐 Java 上游已有能力） | INFO |
+ | L3 | Python 请求摘要可见 | 上游已实现但默认静默（见 6.1.1）。在管理面侧输出一行极简摘要：method、**path（不含 query）**、status、requestId、耗时，走 SDK 自身 logger | INFO |
  
  
  
@@ -780,7 +780,7 @@ SDK不涉及
 
 | 能力 | Java 上游 core | Python 上游 core |
 | --- | --- | --- |
-| 请求摘要 | **已有**：`HcClient.printAccessLog` 以 INFO 输出 method、URL、status、content-length、**`X-Request-Id`**、**耗时 ms**，logger 名 `HuaweiCloud-SDK-Access` | 无 |
+| 请求摘要 | **已有**：`HcClient.printAccessLog` 以 INFO 输出 method、URL、status、content-length、**`X-Request-Id`**、**耗时 ms**，logger 名 `HuaweiCloud-SDK-Access` | **已实现但默认静默**：`default_response_handler` 同格式输出，但 logger `HuaweiCloud-SDK-<Client>` 设 `propagate=False` 且无 handler，需 `with_stream_log`/`with_file_log` 才可见 |
 | 重试过程 | **已有**：`SyncInvoker` 以 INFO 输出"第几次重试、延迟多少毫秒、重试上限" | **已有**：`process_retry_error` 以 ERROR 输出 RetryError 终态 |
 | 连接失败分类 | 仅 DNS 重试 warn，`DefaultExceptionHandler` 不打日志 | **已有**：ERROR 区分 SslHandShake / HostUnreachable / Connection |
 | 超时 | 有 `CallTimeoutException` / `ConnectionTimeoutException` 类型，**无专门日志** | 归入 ConnectionException 的 ERROR |
@@ -812,7 +812,7 @@ INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweiclou
 | --- | --- | --- |
 | L1 | Java `ControlPlaneClient.withRetry(SyncInvoker)` **已存在**，只是 CLI 从未调用 | 生成类调用改用 `xxxInvoker(request)` 取 invoker 后经 `withRetry(...).invoke()`；补充类调用用 **公开构造器** `new SyncInvoker<>(request, meta, control.getHcClient())` 同样经 `withRetry`。两条路径统一，重试打印由上游 `SyncInvoker` 输出 |
 | L2 | Java 管理面调用的失败处理处 | 捕获上游异常后分类打印：`CallTimeoutException`/`ConnectionTimeoutException` → 超时；`ConnectionException` → 连接；SSL 相关 → SSL；`ServiceResponseException` → 服务端错误（带 status 与 requestId）。附 endpoint、配置的 timeout/retryTimes。**只打印分类与上下文，不打印 body/Authorization/token** |
-| L3 | Python `HttpHandler.add_response_handler(fun)` + `ClientBuilder.with_http_handler(handler)` | 二者均为**上游公开 API**。追加一个 response handler，从 `response` 取 method、path、status、`X-Request-Id`、`elapsed` 耗时，以 INFO 输出一行摘要。**不修改 site-packages、不包装生成 client、`ControlPlaneClient` 仍原样暴露生成 client** |
+| L3 | Python `HttpHandler.add_response_handler(fun)` + `ClientBuilder.with_http_handler(handler)` | 二者均为**上游公开 API**。追加一个 response handler，从 `response.request` 取 method 与 URL（**只取 path，丢弃 query**，避免敏感查询值入日志）、`response.status_code`、`X-Request-Id`、`response.elapsed` 耗时，以 INFO 输出一行摘要，走 SDK 自身 logger。**不修改 site-packages、不包装生成 client、`ControlPlaneClient` 仍原样暴露生成 client**。<br>**为何不直接开上游日志**：`with_stream_log` 会把上游全部 INFO 日志打到 stdout（含完整 URL 与 content-length），改动面更大且与 CLI 输出混叠；本方案只增一行受控摘要。<br>**注意**：上游 core 3.1.225 的 Python 侧用 `requests` 而非 httpx，`response` 上**没有** `.method`/`.path`，须从 `response.request`（`PreparedRequest`）取；`path_url` 仍含 query，故用 `urlsplit(url).path` |
 
 #### 明确不做
 

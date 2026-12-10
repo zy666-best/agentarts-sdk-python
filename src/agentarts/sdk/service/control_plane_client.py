@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import logging
 from importlib import metadata
+from urllib.parse import urlsplit
 
 from huaweicloudsdkagentarts.v1 import AgentArtsAsyncClient, AgentArtsClient
 from huaweicloudsdkcore.http.http_config import HttpConfig
+from huaweicloudsdkcore.http.http_handler import HttpHandler
 from huaweicloudsdkcore.region.region import Region
 
 from agentarts.sdk.utils.constant import get_control_plane_endpoint, get_region
@@ -32,6 +34,36 @@ def _sdk_version() -> str:
         return metadata.version("huaweicloudsdkagentarts")
     except metadata.PackageNotFoundError:
         return "unknown"
+
+
+def _log_response(**kwargs) -> None:
+    """Log one INFO summary per control-plane response (method/path/status/id/duration).
+
+    Registered on the upstream ``HttpHandler``, which invokes it with ``response``
+    (a ``requests.Response``) and ``logger``. Only the path is logged, never the
+    query string, which may carry sensitive values; headers other than
+    ``X-Request-Id``, bodies and credentials are not read at all. Connection and
+    retry failures are already logged at ERROR by the upstream exception handler.
+    """
+    response = kwargs.get("response")
+    if response is None:
+        return
+
+    request = getattr(response, "request", None)
+    method = getattr(request, "method", None) or "-"
+    url = getattr(request, "url", None) or getattr(response, "url", "") or ""
+    path = urlsplit(url).path or "-"
+    status = getattr(response, "status_code", "-")
+    headers = getattr(response, "headers", None) or {}
+    request_id = headers.get("X-Request-Id")
+    total_seconds = getattr(getattr(response, "elapsed", None), "total_seconds", None)
+
+    fields = [f"method={method}", f"path={path}", f"status={status}"]
+    if request_id:
+        fields.append(f"request_id={request_id}")
+    if callable(total_seconds):
+        fields.append(f"duration_ms={total_seconds() * 1000:.1f}")
+    logger.info("ControlPlane request: %s", " ".join(fields))
 
 
 class ControlPlaneClient:
@@ -86,12 +118,16 @@ class ControlPlaneClient:
 
         sdk_region = Region(id=self.region, endpoint=self.endpoint)
         credentials = create_credential()
+        # Same builder hook for sync and async: both funnel responses through
+        # HttpHandler.process_response, so one handler covers both channels.
+        http_handler = HttpHandler().add_response_handler(_log_response)
 
         self.sync_client = sync_client or (
             AgentArtsClient.new_builder()
             .with_region(sdk_region)
             .with_http_config(http_config)
             .with_credentials(credentials)
+            .with_http_handler(http_handler)
             .build()
         )
         self.async_client = async_client or (
@@ -99,6 +135,7 @@ class ControlPlaneClient:
             .with_region(sdk_region)
             .with_http_config(http_config)
             .with_credentials(credentials)
+            .with_http_handler(http_handler)
             .build()
         )
         self._log_ready(_ssl_mode(verify_ssl), type(credentials).__name__)
