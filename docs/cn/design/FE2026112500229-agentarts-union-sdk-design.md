@@ -746,12 +746,12 @@ SDK不涉及
  
 - ### 6.1.2 需补充的观测日志
  
- | 编号 | 日志 | 内容 | 时机/级别 |
- | --- | --- | --- | --- |
- | 已完成 | 构造日志 | region、endpoint、timeout、retryTimes、SSL 模式、凭据来源类型（不打 AK/SK）、生成包版本 | 构造完成时 INFO |
- | L1 | 使重试真正生效 | Java CLI 直调生成 client、从未经 `withRetry`，`retryTimes` 是死配置；改为经 `withRetry` 后，重试打印由上游 `SyncInvoker` 输出 | 上游 INFO |
- | L2 | 关键失败打印 | 操作名、endpoint、失败类型（超时/连接/SSL/服务端错误）、配置的超时与重试值、requestId（若有） | 超时/连接 WARN，最终失败 ERROR |
- | L3 | Python 请求摘要可见 | 上游已实现但默认静默（见 6.1.1）。在管理面侧输出一行极简摘要：method、**path（不含 query）**、status、requestId、耗时，走 SDK 自身 logger | INFO |
+ | 编号 | 日志 | 内容 | 时机/级别 | 状态 |
+ | --- | --- | --- | --- | --- |
+ | 已完成 | 构造日志 | region、endpoint、timeout、retryTimes、SSL 模式、凭据来源类型（不打 AK/SK）、生成包版本 | 构造完成时 INFO | 两语言均已实现 |
+ | L1 | 使重试真正生效 | Java CLI 原直调生成 client、从未经 `withRetry`，`retryTimes` 是死配置；现全部管理面调用经 `ControlPlaneClient.invoke(...)` 应用既有重试策略，重试打印由上游 `SyncInvoker` 输出 | 上游 INFO | **已实现** |
+ | L2 | 关键失败打印 | 操作名、endpoint、失败类型（timeout/ssl/connection/service-side）、配置的超时与重试值；服务端错误附 httpStatus 与 requestId | 超时/连接/SSL WARN + 最终失败 ERROR；服务端 ERROR | **已实现** |
+ | L3 | Python 请求摘要可见 | 上游已实现但默认静默（见 6.1.1）。经 `HttpHandler.add_response_handler` 输出一行：method、**path（不含 query）**、status、requestId、耗时，走 SDK 自身 logger | INFO | **已实现** |
  
  
  
@@ -824,12 +824,22 @@ INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweiclou
 
 理由：本次是管理面复用上游生成包，上游已覆盖请求摘要与重试打印；façade 属兼容层且计划下线，为其建日志体系投入产出不成立。
 
-#### 验收标准
+#### 验收标准与实测证据（2026-12-10）
 
-- 管理面调用失败时，日志能直接看出**失败类型（超时/连接/SSL/服务端错误）、endpoint、requestId（若有）**，无需翻堆栈
-- 配置了 `retryTimes > 0` 时，重试确实发生且能看到上游重试打印
-- 构造日志与任何日志中**不出现 AK/SK 明文**
-- 不新增日志框架、不新增统一 schema 类
+- 管理面调用失败时，日志能直接看出**失败类型、endpoint、requestId（若有）**，无需翻堆栈 —— **已实测**：
+  ```
+  WARN  Control-plane call failed: operation=ListCoreRuntimes endpoint=https://127.0.0.1:9 classification=connection timeoutSeconds=30 retryTimes=0 error=ConnectionException: …
+  ERROR Control-plane operation failed: operation=ListCoreRuntimes endpoint=https://127.0.0.1:9 classification=connection timeoutSeconds=30 retryTimes=0 …
+  ```
+  非法域名组同样输出 `classification=connection … HostUnreachableException … Name or service not known`；抽掉 AK/SK 组输出明确的凭据加载失败信息且**不含 AK/SK**。
+- 配置了 `retryTimes > 0` 时重试确实发生 —— **单测已证**：retryTimes=2 与 =1 均 2 次尝试后成功，=0 恰好 1 次尝试后抛出；生成 invoker 路径同样重试。**CLI 未暴露 retry 开关，默认 0，故真实云端未触发重试**，此项以单测为证据。
+- 构造日志与任何日志中**不出现 AK/SK 明文** —— 两语言均有用例守护，L2 用例另断言不打印服务端 errorMsg 与 body。
+- 不新增日志框架、不新增统一 schema 类 —— 满足：Java 仅在 `ControlPlaneClient` 内加两个 `invoke` 重载与一个私有 `logFailure`/`classify`；Python 仅加一个模块级 `_log_response` 函数。
+- Python 摘要实测行：
+  ```
+  ControlPlane request: method=GET path=/v1/core/runtimes status=200 request_id=f75031d56543fe0273c127d185e3a425 duration_ms=370.7
+  ```
+- **CLI 业务输出不变**：走 façade 的命令（如 `gateway list`）输出完全不变；已迁移的 `destroy` 仅多出日志行，业务文本（`nothing to delete` / `Failed to destroy`）与退出码不变。Java 侧日志走 SLF4J→stderr，stdout 黄金输出用例全通过。
 
 ## 6.2 升级与回退
 
@@ -918,7 +928,8 @@ INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweiclou
 | Java `agentarts-sdk-controlplane` 模块（T3） | `root_ca_certificates`（U5） |
 | Java root POM 与 BOM 一致性（T4） | AgentIdentity 服务自身接口 |
 | Python CLI `destroy` 迁移（T8） | 数据面：`invoke` 调用链、`dev` 本地服务、文件上传下载、SWR 镜像构建推送 |
-| Java CLI `destroy` + `deploy` + endpoint 发现迁移（T8 进行到底） | §6.1.5 的 L1/L2/L3 三项日志补齐（未实现，单独排期） |
+| Java CLI `destroy` + `deploy` + endpoint 发现迁移（T8 进行到底） | 已废弃的"日志体系拉齐"方案（统一 schema、共享助手、façade 构造日志等，见 6.1.5 明确不做） |
+| §6.1.5 的 L1/L2/L3 三项日志补齐（**已实现**） | — |
 | 补充类（临时过渡，见 9.7） | gateway/memory 高层客户端迁移 |
 
 ## 9.2 环境准备
@@ -1116,6 +1127,17 @@ Java CLI 改造统一用**一种机制**：能用生成类的直接用生成类�
 - 异常语义：缺 AK/SK 断言凭据异常；非法 endpoint 断言 SDK 异常；凭据 provider 异常不得被吞
 - Java `retryTimes` 边界：**-1 与 31 拒绝，0 与 30 接受**；`withRetry` 仅对 `ConnectionException` 重试
 - 服务器上若落盘凭据文件须 600 权限；**模型 Key 在 `.agentarts_config.yaml` 中是明文存储**，测试结束应轮换并清理
+
+**日志专项（对应 6.1.5 的 L1/L2/L3）**：
+
+| 验证点 | 做法 | 期望 |
+| --- | --- | --- |
+| L2 失败分类 | 把 `AGENTARTS_CONTROL_ENDPOINT` 指向 `https://127.0.0.1:9`（连接拒绝）与一个非法域名，各跑一次 `destroy` | 出现 WARN + ERROR，含 `operation=`、`endpoint=`、`classification=connection`、`timeoutSeconds=`、`retryTimes=`；非法域名组为 `HostUnreachableException` |
+| L2 服务端错误 | 触发一次 4xx（如 `limit=5`） | ERROR 含 httpStatus 与 requestId，**不含响应 body 与 errorMsg 文本** |
+| L1 重试 | CLI 未暴露 retry 开关、默认 0，**真实云端不会触发**；以单测为证据 | retryTimes=2/1 → 2 次尝试后成功；=0 → 恰好 1 次 |
+| L3 Python 摘要 | 跑一次已迁移的 `destroy` | 出现 `ControlPlane request: method=… path=… status=… request_id=… duration_ms=…`，**path 不含 query** |
+| 不重复造轮子 | 检查 Java 日志 | 请求摘要来自上游 `HuaweiCloud-SDK-Access`、重试来自上游 `SyncInvoker`，SDK 侧不重复输出 |
+| CLI 输出不变 | 对比走 façade 的命令（如 `gateway list`） | 输出与改造前完全一致；已迁移命令仅多日志行，业务文本与退出码不变 |
 
 ## 9.10 判定标准
 
