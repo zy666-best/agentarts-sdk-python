@@ -952,8 +952,8 @@ mvn -s <settings> -pl agentarts-toolkit-cli test
 | --- | --- |
 | `agentarts-sdk-core` | **211 passed**（含 `HostArchTest` 7） |
 | `agentarts-sdk-service` | **143 passed** |
-| `agentarts-sdk-controlplane` | **47 passed**（含 `SupplementSerializationTest` 33） |
-| `agentarts-toolkit-cli` | **151 passed** |
+| `agentarts-sdk-controlplane` | **57 passed**（含 `SupplementSerializationTest` 43） |
+| `agentarts-toolkit-cli` | **153 passed** |
 
 **不要用 `-DforkCount=0` 规避内存问题**：它会让 Mockito javaagent 未挂载，产生 `Could not initialize plugin: MockMaker` 的假错误（service/cli 模块）。若遇 `DOS error/errno=1455 页面文件太小`，应调大页面文件后重跑，而非绕过。
 
@@ -986,8 +986,11 @@ mvn -s <settings> -pl agentarts-toolkit-cli test
 
 | 期望 | Python | Java |
 | --- | --- | --- |
-| 通过数 | **9/10** | **8/10**（U3 两个 ops 接口失败）；U6 修复后 `listCoreRuntimes` 在有资源时须通过 |
-| 唯一/额外失败原因 | `limit` 约束（若用 5） | U3 类型声明缺陷，见 9.8 |
+| 通过数（**有资源状态**） | **9/10** | **7/10**：U3 两个 ops 接口 + U6 `listCoreRuntimes` 失败 |
+| 通过数（空账号，**不可作为验收依据**） | 9/10 | 8/10 —— `listCoreRuntimes` 因无 items 而未执行反序列化，**虚高** |
+| 失败原因归属 | `limit` 约束（若用 5） | U3、U6，见 9.8 |
+
+**注意区分两条路径**：直接调**原生生成 client** 会暴露 U3/U6 缺陷（上表即此路径）；**CLI 走补充类路径**，`listCoreRuntimes` 与创建/更新响应均已实测可用。验收 CLI 时以补充类路径为准，验收"上游生成包本身是否可用"时以原生路径为准，两者结论不同属预期。
 
 **响应字段易错点**（写断言时注意，两侧不同）：
 
@@ -1084,7 +1087,7 @@ Java CLI 改造统一用**一种机制**：能用生成类的直接用生成类�
 | U3 | `OpsBaseInfo.created_time`、`ListOpsEvaluatorModelsResponseBodyModels.temperature_bottom` | 声明为 string，服务端返回数字。Java 报 `Cannot deserialize current JsonToken (VALUE_NUMBER_INT / VALUE_NUMBER_FLOAT) to string type`，**HTTP 已 200** | Java `listOpsDatasets`、`listOpsEvaluationModels` 失败。**Python 动态类型容忍，故只 Java 失败** |
 | U4 | Java 生成包 Browser API | 948 个 model 类中 **0 个 browser 类**、client 中 0 个 browser 方法；Python 有全部 24 个操作 | Java browser 指南只能给方法清单，无可运行示例 |
 | U5 | Java `UpdateCoreCodeInterpreterRequestBody` | 缺 `root_ca_certificates`（Python 有） | 不处理 |
-| U6 | Java `CoreRunAgentRuntimeBasic.workload_identity_urn` | 声明 `java.util.UUID`，服务端返回 URN 字符串。报 `UUID has to be represented by standard 36-char representation` | **账号下存在运行时则 `listCoreRuntimes` 必失败**，连带 destroy/invoke/deploy 全断。已用补充响应类承载 |
+| U6 | Java **5 个类**的 `workload_identity_urn`：`CoreRunAgentRuntimeBasic`、`CreateCoreRuntimeResponse`、`UpdateCoreRuntimeResponse`、`ShowCoreRuntimeResponse`、`CoreRunAgentRuntime` | 声明 `java.util.UUID`，服务端返回 URN 字符串。报 `UUID has to be represented by standard 36-char representation` | **账号下存在运行时则 `listCoreRuntimes` 必失败**；创建/更新响应同样失败，导致 deploy 服务端已创建却 exit 1。前三个已由补充类承载；后两个无调用点可达，未处理 |
 | — | update 请求体 | `network_config`、`agent_gateway_id` 在上游最新 API 设计中不存在（**create 体有，update 体无**） | 属上游接口约束，非生成缺陷 |
 
 **另需区分的服务端约束（非缺陷）**：`limit=5/1` → `400 APIGW.0106`；`vpc_config` 占位（vpc_id/subnet_id 为 null）→ `子网ID不能为空`；`custom_jwt.discovery_url` 键缺失 → `Discovery URL length must be between 1 and 2048 characters`（显式 null 则跳过）。后两者已由补充类在发送前规避。
