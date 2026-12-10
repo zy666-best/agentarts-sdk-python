@@ -1,0 +1,33 @@
+docs/cn/sdk_user_guide/browser_user_guide.md
+  s_be35cacf013ab2::t_ce5301ef5a728b 37,57,366
+docs/cn/sdk_user_guide/gateway_user_guide.md
+  s_be35cacf013ab2::t_2d549f97bfc5a3 37-44,46,49-57,59,61-63,65-74,76-77,79-83,86-87,459-460,463-467
+docs/cn/sdk_user_guide/management_plane_api_extension.md
+  s_be35cacf013ab2::t_4426b42124e6d2 7-8,25,156
+docs/cn/sdk_user_guide/management_plane_migration.md
+  s_be35cacf013ab2::t_b82b9b80615920 68,101,103,105-114
+docs/cn/sdk_user_guide/memory_user_guide.md
+  s_be35cacf013ab2::t_05789c7a362a76 51,80-81,89-94,96,102-113,115-117,119-120,124,130-131,133,139-143,145,148,152,163-164,167,173-184,186-188,190-191,195,201,213,217,659-660,663-667
+docs/cn/sdk_user_guide/model_provider_user_guide.md
+  s_be35cacf013ab2::t_753085ffc4a405 37-48,50,53-66,69-71,73,76-77,79-85,87-88,91-97,99-100,102-109,112-113,597-598,601-609,611
+docs/cn/sdk_user_guide/runtime_user_guide.md
+  s_be35cacf013ab2::t_b76f0971085cac 17,43
+docs/cn/sdk_user_guide/tools_user_guide.md
+  s_be35cacf013ab2::t_da235d6d8f6788 252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.17",
+  "base_commit_sha": "ead1bc40b93fcb15f9ddb163c19c8ace290b89fc",
+  "prompts": {},
+  "sessions": {
+    "s_be35cacf013ab2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "88dd0244-21aa-4483-a63c-443490d4b7cc",
+        "model": "maas-deepseek-v4.1-flash-1017"
+      },
+      "human_author": "z00797547 <zhuangyi5@huawei.com>"
+    }
+  }
+}
