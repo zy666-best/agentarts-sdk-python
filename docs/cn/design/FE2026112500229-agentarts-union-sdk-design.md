@@ -8,13 +8,13 @@
 > 
 > 本特性要求 SDK 尽可能复用 unionSDK（huaweicloud-sdk 生成包）已经封装好的请求/响应类与 client 调用方法。
 > 
-> 目标是使"新增管理面 OpenAPI"退化为"升级依赖版本号"这一单一动作，同时保证存量对外接口与数据面能力完全兼容。
+> 目标是使"新增管理面 OpenAPI SDK代码"退化为"升级依赖版本号"这一单一动作，同时保证存量对外接口与数据面能力完全兼容。
 > 
 > 
 > 
 > 需求来源为 Agent 平台会战 Agent 托管纵队的内部工程优化。
 > 
-> 需求价值在于降低控制面接口的长期维护成本、消除手写包装与上游契约之间的偏差，并让用户能够第一时间使用上游新发布的管理面能力。
+> 需求价值在于降低管理面接口的长期维护成本、消除手写包装类与上游unionSDK生成类之间的偏差，并让用户能够第一时间使用上游新发布的管理面API。
 
 | 场景分类 | 场景自检项 | 是否涉及（Y/N） | 备注说明 |
 | --- | --- | --- | --- |
@@ -47,9 +47,9 @@
 | | 是否涉及数据同步/迁移 | N | 无数据存储 |
 | | 是否涉及兼容低版本业务实例 | N | SDK 自身版本兼容 |
 | | 是否涉及前后端版本配套 | N | 无前后端配套 |
-| | 是否涉及依赖服务版本配套 | Y | 需与上游生成包版本配套 |
+| | 是否涉及依赖服务版本配套 | Y | 需与上游unionSDK生成包版本配套 |
 | | 是否涉及数据库表结构变化 | N | 无数据库 |
-| | 是否涉及API接口兼容 | Y | 存量 façade 方法签名必须保持不变 |
+| | 是否涉及API接口兼容 | Y | 存量管理面API方法签名必须保持不变 |
 
 ## 1.2 需求场景分析
 
@@ -80,7 +80,7 @@ flowchart LR
 | 维度 | 阿里云 AgentCore SDK | 本特性 AgentArts SDK |
 | --- | --- | --- |
 | 控制面底座 | 复用生成 OpenAPI SDK `alibabacloud-agentcore20260804`（Darabonba） | 复用生成 `huaweicloud-sdk-agentarts` |
-| 暴露形态 | 统一门面 + 资源访问器（`model`/`mcp`/`memory_store`/`knowledge_base`/`skills`） | raw 通道直出生成 client + 存量 façade |
+| 暴露形态 | 统一门面 + 资源访问器（`model`/`mcp`/`memory_store`/`knowledge_base`/`skills`） | raw 通道直出生成 client + 存量 façade管理面和数据面接口 |
 | 资源解析 | 资源名 → descriptor（`resolve_model`/`resolve_mcp`） | 调用方直接传 ID/Request |
 | 异步模型 | 异步优先 + 同步门面（AnyIO BlockingPortal） | 同步/异步双 client 分开暴露 |
 | 数据面 | 自建 Gateway/MCP/Memory 客户端 + LiteLLM | 自研 BaseHTTPClient（V11签名/SSE/NDJSON/WS） |
@@ -107,12 +107,7 @@ async with AsyncAgentCore.auto() as core:          # 统一入口
 
 - 优势：底层 IO 全异步，天然适合高并发与流式；同步门面通过 AnyIO `BlockingPortal` 把异步调用桥接给同步代码，兼顾两类用户。
  - 劣势：同步门面内部维护 portal、条件变量与活跃调用计数，实现复杂；异步/同步两套语义易出现行为差异；调试与异常栈更绕。
- - 建议：**暂时不改**。本特性已分别暴露同步 `getSyncClient()` 与异步 `getAsyncClient()`，客户按需选择，已覆盖两种场景；统一异步优先门面属较大重构，留待后续评估。
-
-**3、阿里云 SDK 的框架适配具体做了什么**：其 `integrations/` 目录为每个框架提供"事件转换 + 托管模型适配"两层适配：
-
-- 把框架内部事件（LangChain/LangGraph 的 callback、CrewAI 的 event、Google ADK 的 event、Pydantic AI 的 event、AgentScope 的 message）转换为 AgentCore 统一 `AgentEvent`（`_langchain_events.py`、`_crewai_events.py`、`_adk_events.py`、`_pydantic_events.py`、`_agentscope_events.py`）。
- - 提供 `managed_framework_provider` / `_resolve_framework_model`，让框架把模型调用路由到 AgentCore 托管模型（`integrations/common.py`）。 本质是**生态接入适配层**，不是控制面能力，本特性不涉及。
+ - 建议：如无必要不修改。本特性已分别暴露同步 `getSyncClient()` 与异步 `getAsyncClient()`，客户按需选择，已覆盖两种场景；统一异步优先门面属较大重构，留待后续评估。
 
 **结论**：
 
@@ -124,7 +119,7 @@ async with AsyncAgentCore.auto() as core:          # 统一入口
 | 现有能力 | 影响 | 说明 |
 | --- | --- | --- |
 | 控制面 façade 方法 | 无影响 | 签名、重载、返回类型、异常类型保持不变 |
-| 数据面传输 | 无影响 | 独立一套调用栈和方法封装 |
+| 数据面传输 | 无影响 | 独立一套http调用栈和方法封装 |
 | `BaseHTTPClient` / `http_client.py` | 无影响 | 继续提供给数据面用 |
 
 ## 1.5 架构影响分析
@@ -132,7 +127,7 @@ async with AsyncAgentCore.auto() as core:          # 统一入口
 结论：本特性影响 SDK 的模块组成与依赖版本，不改变系统架构元素、部署形态与数据面拓扑。
 
 - 架构元素：新增 Java 模块 `agentarts-sdk-controlplane` 与 Python 模块 `control_plane_client.py`，均为库内组件。
-- 系统约束：控制面调用依赖上游生成包版本与 AgentArts 管理面 OpenAPI 可用性。
+- 系统约束：管理面调用依赖上游unionSDK生成包版本与 AgentArts 管理面 OpenAPI 可用性。
 - 技术选型：复用 huaweicloud-sdk 生成包与 huaweicloud-sdk-core 基础设施，不引入新三方件。
 - 可靠可用：SDK 无状态，可靠性由上游 SDK 重试与超时机制承载。
 - 安全隐私：沿用 AK/SK 与 SDK-HMAC-SHA256 签名，不新增凭据类型。
@@ -159,15 +154,15 @@ async with AsyncAgentCore.auto() as core:          # 统一入口
 | 硬件兼容 | 是否涉及CPU架构(X86/ARM)或网卡兼容？ | N | 不涉及 |
 | 规格兼容 | 是否涉及给客户提供的容量，规格变更？ | N | 不涉及 |
 | 权限兼容 | 是否涉及客户访问权限的变更？ | N | 沿用既有 AK/SK 权限 |
-| 场景兼容 | 是否涉及平台/租户场景兼容？ | Y | raw 通道与 façade 并存，需保证互不干扰 |
+| 场景兼容 | 是否涉及平台/租户场景兼容？ | Y | 新的raw unionSDK通道与存量管理面接口并存，保证互不干扰 |
 
 兼容性约束：存量公开方法签名、重载、返回类型、异常类型一字不改；raw 通道为新增而非替换；依赖升版需通过存量回归。
 
 **兼容性分析结论**：
 
-- **存量控制面 façade方法**：方法签名、重载、返回类型、异常类型保持不变，属源码与二进制兼容；存量调用点无需改动。
+- **存量管理面 façade方法**：方法签名、重载、返回类型、异常类型保持不变，属源码与二进制兼容；存量调用点无需改动。
 - **raw 通道**：新增而非替换，不改变现有调用路径；raw 随上游生成包版本演进，新增管理面 API 仅升版本即可用。
-- **版本演进策略**：façade 最好冻结并设定下线计划；破坏性变更不在 façade 打补丁，统一走 raw + 新大版本；SDK 采用语义化版本（新增=minor，破坏=major）。
+- **版本演进策略**：façade存量管理面接口最好冻结并设定下线计划；管理面的接口破坏性变更不在存量接口继续打补丁，统一走unionSDK发布通道，agentArts SDK直接具备调用能力。
 
 ### 1.5.3 技术选型
 
@@ -183,15 +178,15 @@ async with AsyncAgentCore.auto() as core:          # 统一入口
 
 ### 1.5.4 其他架构影响分析
 
-- CLI：`agentarts-toolkit-cli` 的控制面调用集中在 façade `RuntimeClient`，涉及 `RuntimeCommand`、`DeployOperation`、`DestroyOperation`、`InvokeOperation`、`RuntimeResolver`。**迁移范围仅限控制面**（runtime/端点/gateway/memory space 等）；`SWRServiceClient`（镜像构建推送）、`LocalRuntimeClient`（本地 dev）、`invokeAgentRaw`（数据面调用）不在 raw 覆盖范围，保持原实现。CLI 对外命令参数与 stdout 输出不变，**开发者无感知**；内部同样需改为直调上游huaweiCloud SDK并做输出黄金用例回归（T8）。
+- CLI：`agentarts-toolkit-cli` 的管理面调用集中在`Runtime_client`，涉及 deploy、launch、invoke、exec-command、upload-files、download-files、start-session、stop-session等命令。**迁移范围仅限管理面相关CLI命令。**镜像构建推送、本地 dev、数据面调用不在改造范围内，保持原实现。CLI 对外命令参数与 stdout 输出不变，**开发者无感知**；内部同样需改为直调上游huaweiCloud SDK并进行回归测试。
 
 ## 1.6 名词解析
 
 | 名词 | 解释 |
 | --- | --- |
 | unionSDK | huaweicloud-sdk 系列生成包，按服务生成 client 与 model |
-| raw 通道 | 直接暴露上游生成 client 的调用通道，不做命名与返回形态转换 |
-| façade 通道 | SDK 自己实现的高层方法，保持历史命名、扁平参数与返回形态 |
+| raw 通道 | 直接暴露上游unionSDK生成的 AgentArtsSyncClient、AgentArtsAsyncClient 的调用通道，不做命名与返回形态转换 |
+| façade 通道 | AgentArts SDK 自己实现的一套API封装代码和http调用栈，保持历史命名、扁平参数与返回形态 |
 | V11 | 华为云 API 签名算法版本（签名版本 11，使用 AK/SK 做 HMAC-SHA256 派生签名），数据面请求按其计算签名 |
 | SSE | Server-Sent Events，服务端单向流式推送协议，用于流式返回模型输出 |
 | NDJSON | Newline Delimited JSON，每行一个独立 JSON 对象的流式格式，便于逐条解析 |
@@ -202,11 +197,10 @@ async with AsyncAgentCore.auto() as core:          # 统一入口
 ## 2.1 约束
 ### 2.1.1 设计约束
 - 依赖约束：控制面 raw 通道依赖 `huaweicloud-sdk-agentarts` 生成包与 `huaweicloud-sdk-core`。
-- 版本约束：Java 使用单一变量 `huaweicloud-sdk.version`；Python 全族 huaweicloud 依赖统一版本下限。
-- 形态约束：raw 通道固定上游类型，需保证跨上游版本的字段稳定性。
-- 边界约束：数据面、`BaseHTTPClient`、存量 façade 方法不在本阶段改动范围。
+- 版本约束：Java 使用单一变量 `huaweicloud-sdk.version`；Python依赖统一版本下限。
+- 边界约束：数据面接口、存量管理面接口、数据面CLI不在改动范围内。
 - 网络约束：endpoint 默认由 region 推导，可通过 `AGENTARTS_CONTROL_ENDPOINT` 覆盖。
-- 依赖一致性约束：root POM 与 BOM 的 `huaweicloud-sdk.version` 必须一致，且 BOM 必须登记 `huaweicloud-sdk-agentarts`。**BOM 是集中管理依赖版本的物料清单，使用方引入 BOM 后按其中版本解析依赖**；二者不一致会导致使用方拉到旧版本、缺失 controlplane 依赖，出现编译失败或 `NoClassDefFoundError`。**现状：已统一为 3.1.225，BOM 已补登记 `huaweicloud-sdk-agentarts`，与 root POM 的 5 个 huaweicloud artifact 完全一致（2026-12-09 核对）。**
+- 依赖一致性约束：Java root POM 的 `huaweicloud-sdk.version` 需与 BOM内的版本和依赖一致。**BOM 是集中管理依赖版本的物料清单，使用方引入 BOM 后按其中版本解析依赖**；二者不一致会导致使用方拉到旧版本、缺失 controlplane 依赖，出现编译失败或 `NoClassDefFoundError`。因此发布前必须统一 BOM 版本并登记，避免使用方版本漂移。
 
 ### 2.1.2 租户功能约束/依赖
 | 功能约束维度 | 目的 | 考虑维度 | 是否涉及 | 约束描述 |
@@ -214,30 +208,30 @@ async with AsyncAgentCore.auto() as core:          # 统一入口
 | 购买选型阶段须知 | 购买选型说明 | 规格支持情况 | N | SDK 无购买规格 |
 | | | 命名限制 | N | 无资源命名规则 |
 | | | 安全限制 | Y | 需具备管理面 OpenAPI 调用权限 |
-| 运维和使用须知 | 使用维护信息 | 与传统方案差异 | Y | raw 通道直接返回上游生成包的类型（如 `ListCoreRuntimesResponse`），不做字段重命名或结构归一化；字段形态随上游生成包版本演进 |
+| 运维和使用须知 | 使用维护信息 | 与传统方案差异 | Y | raw 通道直接返回上游unionSDK生成包的类型（如 `ListCoreRuntimesResponse`），不做字段重命名或结构归一化；字段形态随上游生成包版本演进 |
 | | | 告警与运维指标差异 | N | SDK 无告警 |
-| | | 使用建议 | Y | **优先推荐 raw 通道**（直接构造生成 Request 调用生成 client）；façade 通道仅作为存量 API 的兼容层，计划在后续版本下线 |
+| | | 使用建议 | Y | **优先推荐 raw uninonSDK通道**（直接构造生成 Request 调用生成 client）；façade 通道仅作为存量管理面 API 的兼容层，计划在后续版本下线 |
 | 数据迁移和业务上云 | 迁移方案 | 与原有系统对接约束 | N | 无数据迁移 |
-| 兼容性 | 版本兼容说明 | 兼容性说明 | Y | 存量方法不变，raw 通道随上游演进 |
+| 兼容性 | 版本兼容说明 | 兼容性说明 | Y | 存量管理面方法不再更新，raw 通道开放的uninonSDK 管理面接口随上游演进 |
 | 配额类限制 | 配额说明 | 资源配额说明 | N | SDK 无配额 |
 
 ## 2.2 整体方案设计
 ### 2.2.1 首选方案设计
 **调用现状（AS IS）**：
 
-- 控制面：由 SDK 自研 façade 方法（如 `createAgent` / `create_agent`）封装，方法名、扁平参数与 dict/POJO 返回均由 SDK 自行维护；每新增一个管理面 API，需在 façade 中新增包装与参数映射。
+- 管理面：由 SDK 自研 façade 方法（如 `createAgent` / `create_agent`）封装，方法名、扁平参数与 dict/POJO 返回均由 SDK 自行维护；每新增一个管理面 API，需在SDK中新增包装与参数映射。
 - 数据面：由自研 `BaseHTTPClient` / `http_client.py` 承载（V11 签名、SSE/NDJSON/WS、4 类 endpoint），本次不改动。
 - 生成包：上游 `huaweicloud-sdk-agentarts` 已包含全部管理面方法，但此前未被 SDK 直接暴露。
 
 **目标设计（TO BE）**：
 
-- 控制面新增 raw 通道：直接暴露上游生成 client，新增 API 随依赖版本自动可用，零手写包装。
-- façade 保留为存量兼容层，后续版本下线；文档明确 raw 为主推。
+- 控制面新增 raw 通道：直接暴露上游uninonSDK生成 client，新增 API 随依赖版本自动可用，零手写包装。
+- façade 管理面接口保留为存量兼容层，后续版本下线；文档明确 raw通道 为主推。
 - 数据面保持自研栈不变。
 
 **以"新增查询运行时列表 API"为例说明开发量差异**：
 
-- **改造前（AS IS）**：需在 façade `RuntimeClient` 新增方法，并自定义请求/响应 DTO 与解析逻辑，约 3 处改动：
+- **改造前（AS IS）**：需在 façade层 `RuntimeClient` 新增方法，并自定义请求/响应 DTO 与解析逻辑，约 3 处改动：
  1. 定义 `ListCoreRuntimesRequest`（字段手写映射）与 `CoreRunAgentRuntimeBasic` 响应 DTO；
  2. 在 `RuntimeClient` 新增 `getCoreRuntimes(...)`，内部拼 URL、调用 `getControlClient().post/get(...)`、`parseResult(...)`；
  3. 补充单测与文档。
@@ -250,7 +244,7 @@ public AgentListResponse getCoreRuntimes(int limit) {
 }
 ```
 
-- **改造后（TO BE）**：SDK 侧**零改动**，仅升级 `huaweicloud-sdk.version`，业务方直接用生成 Request 调用生成 client：
+- **改造后（TO BE）**：SDK 侧**零改动**，仅升级 `huaweicloud-sdk.version`，业务方直接用生成 Request 调用生成 client，同时补充文档：
 
 ```java
 ControlPlaneClient cp = new ControlPlaneClient("cn-southwest-2");
@@ -258,12 +252,12 @@ ListCoreRuntimesResponse resp = cp.getSyncClient()
         .listCoreRuntimes(new ListCoreRuntimesRequest().withLimit(10));
 ```
 
-Python 同理：AS IS 需在 `RuntimeClient` 手写方法与 DTO；TO BE 直接 `cp.sync_client.list_core_runtimes(ListCoreRuntimesRequest(limit=10))`。
+Python 同理。
 
 整体采用双通道架构：
 
 - façade 通道：存量高层方法，保持命名、参数、返回与异常不变；作为兼容层，计划在后续版本下线。
-- raw 通道：新增 `ControlPlaneClient`，直接持有并暴露上游生成的同步/异步 client。**raw 通道覆盖上游生成包的全部控制面 API（是 façade 存量方法的超集）**，因为生成包本身包含所有管理面 OpenAPI，存量 façade 的每个方法在生成 client 中都有对应方法。
+- raw 通道：新增 `ControlPlaneClient`，直接持有并暴露上游生成的同步/异步 client。**raw 通道覆盖上游生成包的全部管理面 API（是 façade 存量方法的超集）**，因为生成包本身包含所有管理面 OpenAPI，存量 façade 的每个方法在生成 client 中都有对应方法。
 - 数据面：完全保持自研栈，不参与本次改造。
 
 > **为什么需要 `ControlPlaneClient` 这层**：上游生成 client 需要先装配 region、endpoint、凭据、SSL 与超时（Java 需 `ClientBuilder`，Python 需 `new_builder()`）。这层把"重复的装配代码"收敛为一次构造，向客户暴露已就绪的 sync/async client，避免每个使用者自行拼装出错；它不做任何 API 包装。
@@ -294,28 +288,28 @@ sequenceDiagram
 ### 2.2.2 备选方案设计
 | 方案 | 描述 | 优点 | 缺点 |
 | --- | --- | --- | --- |
-| 仅复用 model + region | 传输保留自研 | 改动小 | 新增 API 仍需手写包装，未达成成本最小 |
-| 全量替换控制面 client 并保持 façade | 内部全部改走生成 client | 彻底统一 | 需为每个 API 的调用方法和参数做映射、响应拆包 |
+| 仅复用uninonSDK的model + region | 传输保留自研 | 改动小 | 新增 API 仍需手写包装，未达成成本最小 |
+| 全量复用model + region + client 并保持对外的façade层接口形态，内部自己实现unionSDK到façade层接口的转换 | 内部全部改走生成 client | 彻底统一 | 需为每个 API 的调用方法和参数做映射、响应拆包 |
 | 动态代理自动 façade | 运行时生成包装 | 免手写 | 仍需配置映射，无法免除响应归一化 |
-| 双通道（首选） | 新增 raw 通道，façade 不动 | 新增 API 零手写、存量零回归 | 存在两套调用形态，需文档说明 |
+| 双通道（首选） | 新增 raw 通道，façade 存量不动 | 新增 API 零手写、存量零回归 | 存在两套调用形态，需文档说明 |
 
 ### 2.2.3 方案决策
 采用双通道方案。决策理由：
 
 - 零手写的充分条件是接受生成 client 的 API 形态，raw 通道直接满足该条件。
 - façade 保持存量可快速交付，且存量回归零风险。
-- 数据面自研栈与生成 client 可共存，identity 模块已验证该模式，但改造不彻底，仍需要对API的入参进行映射、组装。
+- 数据面自研栈与生成 client 可共存，identity 模块已验证该模式，但其管理面改造不彻底，采用的是内部替换为unionSDK，对外仍然使用独立的包装层的形式，仍需要对API的入参进行映射、组装。
 
 后果：SDK 同时存在两种调用形态，资料中需明确 **raw 为主推、façade 为兼容，使用文档需要同步更新**
 
 ## 2.3 详细方案设计
 
-本特性拆分为三个子特性：
+本特性拆分为四个子特性：
 
-- SF-1：Python 控制面 raw 通道。
-- SF-2：Java 控制面 raw 通道。
-- SF-3：多仓依赖版本与模块注册。
-- SF-4：CLI 控制面调用迁移
+- SF-1：Python 管理面 raw 通道改造
+- SF-2：Java 管理面 raw 通道改造
+- SF-3：多仓依赖版本与模块注册
+- SF-4：CLI 管理面调用改造
 
 ### 2.3.1功能原理
 
@@ -323,7 +317,7 @@ _**整体原理：`ControlPlaneClient` 一次性装配 region、endpoint、凭�
 
 ```mermaid
 flowchart TB
-  A["读取 region"] --> B["解析控制面 endpoint"]
+  A["读取 region"] --> B["解析管理面 endpoint"]
   B --> C["加载凭据"]
   C --> D["构造 HttpConfig"]
   D --> E["ClientBuilder 构建 sync/async client"]
@@ -333,7 +327,7 @@ flowchart TB
   H --> I["生成 Response 返回用户"]
 ```
 
-#### SF-1 Python 控制面 raw 通道
+#### SF-1 Python 管理面 raw 通道改造
 
 关键路径说明：
 
@@ -364,7 +358,7 @@ flowchart TD
   B2 --> O
 ```
 
-#### SF-2 Java 控制面 raw 通道
+#### SF-2 Java 管理面 raw 通道改造
 
 关键路径说明：
 
@@ -399,72 +393,28 @@ flowchart TD
 关键路径说明：
 
 1. Java root `pom.xml` 在 `<modules>` 中注册 `agentarts-sdk-controlplane`。
-2. root `pom.xml` 将 `huaweicloud-sdk.version` 统一设置为 3.1.225。 同时在 `dependencyManagement` 声明 `huaweicloud-sdk-agentarts` 与 `huaweicloud-sdk-core`。
+2. root `pom.xml` 将 `huaweicloud-sdk.version` 统一设置最新版本。 同时在 `dependencyManagement` 声明 `huaweicloud-sdk-agentarts` 与 `huaweicloud-sdk-core`。
 3. `agentarts-sdk-controlplane/pom.xml` 依赖 `agentarts-sdk-service`、`huaweicloud-sdk-agentarts`、`huaweicloud-sdk-core`。 版本由父 POM 统一管理。
 4. `agentarts-sdk-bom/pom.xml` 在 `dependencyManagement` 中登记 `agentarts-sdk-controlplane`，供使用方统一引入。
-5. Python `pyproject.toml` 新增 `huaweicloudsdkagentarts>=3.1.223` 与显式 `huaweicloudsdkcore>=3.1.223`。 同时统一 `huaweicloudsdkagentidentity`、`huaweicloudsdkiam`、`huaweicloudsdkswr` 的版本下限。
+5. Python `pyproject.toml` 新增 `huaweicloudsdkagentarts>=最新版本` 与显式 `huaweicloudsdkcore>=最新版本`。
 
 ```mermaid
 flowchart LR
   ROOT["root pom.xml<br/>modules + version 3.1.225"] --> MOD["agentarts-sdk-controlplane/pom.xml"]
-  ROOT --> BOM["agentarts-sdk-bom/pom.xml<br/>登记 controlplane + agentarts<br/>version 3.1.225"]
+  ROOT --> BOM["agentarts-sdk-bom/pom.xml<br/>登记 controlplane"]
   MOD --> DEP["huaweicloud-sdk-agentarts<br/>huaweicloud-sdk-core"]
   PY["pyproject.toml<br/>>=3.1.223"] --> LOCK["uv.lock"]
   PY --> INIT["service/__init__.py 导出"]
-  LOCK --> PKG["安装 agentarts/core 3.1.225<br/>agentidentity/iam/swr 3.1.224"]
+  LOCK --> PKG["安装 3.1.224"]
 ```
 
-#### SF-4 CLI 控制面调用迁移
+#### SF-4 CLI 管理面调用改造
 
-现状（经代码核实，与初稿描述有出入）：CLI 真正的控制面 API 调用只有 **3 处**，均在 `operations` 包内：
+现状：CLI 的管理面调用集中在 `RuntimeClient`，涉及 `RuntimeCommand`、`DeployOperation`、`DestroyOperation`、`InvokeOperation`、`RuntimeResolver`；`SWRServiceClient` 负责镜像构建推送，`LocalRuntimeClient`/`invokeAgentRaw` 负责本地/数据面调用。
 
-| 位置 | façade 调用 | 对应生成方法 |
-| --- | --- | --- |
-| `DestroyOperation` | `deleteAgentByName` | `listCoreRuntimes` + `deleteCoreRuntime` |
-| `RuntimeResolver.discoverAccessEndpoint` | `findAgentById` / `findAgentByName` | `showCoreRuntime` / `listCoreRuntimes` |
-| `DeployOperation.createAgentartsRuntime` | `createOrUpdateAgent` | `listCoreRuntimes` + `createCoreRuntime` / `updateCoreRuntime` |
+目标：将上述管理面调用的API迁移到 raw 通道（`ControlPlaneClient` + 生成 client），CLI 对外命令参数与 stdout 输出保持不变，开发者无感知。
 
-Python 侧对等位置为 `toolkit/operations/runtime/` 下的 `destroy.py` / `deploy.py`，以及 `RuntimeClient` 的相应 façade 方法；CLI 入口在 `toolkit/cli/runtime/`。
-
-更正两点初稿误述：`RuntimeCommand` **不含控制面调用**（全部为 exec/upload/download/session 等数据面操作）；`RuntimeResolver.resolve()` 返回的是**数据面** client（解析 V11/bearer 并 `setDataPlaneEndpoint`），其返回类型不可改为 `ControlPlaneClient`，否则会破坏不迁移的数据面命令。此外 CLI 中大量 `getAgent`/`getAgents` 为**配置查找**，非 API 调用。
-
-目标：在**不改变 CLI 对外命令参数与 stdout 输出**的前提下，将可迁移的控制面调用改用 raw 通道；受上游约束的部分保留 façade 并注明原因。
-
-迁移结论：
-
-1. `DestroyOperation` / Python `operations/runtime/destroy.py` — **两语言均已迁移**，但各自沿用本侧 façade 语义（两侧本就不同）：
-
-   | | Java | Python |
-   | --- | --- | --- |
-   | 查询参数 | `name` + `offset=1, limit=10` | `name` + `match_type="EXACT"`，不带分页 |
-   | 未找到时 | 打印 not found，返回 `true` | 打印 failed，返回 `false` |
-
-   Java 拆为 `listCoreRuntimes` 精确名匹配 + `deleteCoreRuntime(id)`；Python 同构，且生成请求体支持 `match_type`（Java 侧不支持），故 façade 语义可完整保留。两侧 stdout/消息与返回值均不变，各补 5 个黄金输出用例（mock/fake 生成 client，不联网）。回归：Java CLI 104 → 109 通过；Python 新增 5 用例通过。
-2. `RuntimeResolver.discoverAccessEndpoint` — **保留 façade，待上游**。该逻辑读取 `version_detail.invoke_config.access_endpoint`，但 `ShowCoreRuntimeResponse` 未放出该字段（Java/Python 皆无），façade 亦取不到值。**上游补齐 `access_endpoint` 后应迁移**，届时 `invoke` 的 endpoint 自动发现才真正可用。
-3. `DeployOperation` create 分支 — **保留 façade，待上游**。`create.invoke_config` 两侧字段互补且均不完整：Java `CoreRunInvokeConfig` 有 port/protocol/file_transfer_config 而缺 `url_match_type`；Python 专用类仅有 `url_match_type`。CLI 会显式发送 `url_match_type`，迁移将静默丢弃。上游补全为 4 字段并集后可迁移。
-4. `DeployOperation` update 分支 — **保留原样，不迁移**。façade 更新时发送的 `network_config`、`agent_gateway_id` 在上游最新 API 设计中不存在（Java/Python 生成体一致缺失），属**上游接口约束**而非生成缺陷；迁移无法承载这些字段。
-5. `InvokeOperation` — 不迁移（数据面）。
-6. 回归：以黄金输出用例对比迁移前后 CLI stdout（字段/格式一致）。
-
-**CLI 保留 façade 的统一原因**：上述 2/3/4 均依赖上游 SDK 变更（补字段或调整接口设计），而 **AgentArts Java SDK 上游发布当前因采购费用问题阻断，版本停在 3.1.225**，短期内无法通过升级依赖解除。故这些场景暂留 façade，待发布恢复且字段补齐后再迁。
-
-不在范围：SWR 镜像、`LocalRuntimeClient` 本地 dev、`invokeAgentRaw` 数据面、gateway/memory 高层客户端（可后续单独评估）。
-
-**上游待办（解除上述阻塞的前置条件）**：
-
-| 编号 | 位置 | 待改 |
-| --- | --- | --- |
-| U1 | `ShowCoreRuntimeResponse.version_detail.invoke_config` | 补 `access_endpoint`（Java/Python 均缺） |
-| U2 | `create.invoke_config` | 补全为 port / protocol / file_transfer_config / url_match_type 四字段并集 |
-| U3 | `OpsBaseInfo.created_time`、`ListOpsEvaluatorModelsResponseBodyModels.temperature_bottom` | 类型声明由 string 改为整型 / 浮点；当前 Java 反序列化直接失败（HTTP 已 200） |
-
-```mermaid
-flowchart LR
-  CLI["agentarts CLI"] --> CMD["RuntimeCommand / Deploy / Destroy"]
-  CMD --> RAW["ControlPlaneClient<br/>生成 client"]
-  CMD --> SWR["SWRServiceClient<br/>镜像构建推送"]
-  CMD --> DATA["LocalRuntimeClient / invokeAgentRaw<br/>本地 dev / 数据面"]
-```
+不在范围：SWR 镜像、`LocalRuntimeClient` 本地 dev、`invokeAgentRaw` 数据面。
 
 ### 2.3.2接口设计
 
@@ -485,31 +435,7 @@ flowchart LR
 | region | `String getRegion()` | 返回生效 region |
 | endpoint | `String getEndpoint()` | 返回生效 endpoint |
 
-Java 调用时序：
-
-```mermaid
-sequenceDiagram
-  autonumber
-  participant App as 应用
-  participant CP as ControlPlaneClient
-  participant CB as ClientBuilder
-  participant AC as AgentArtsClient
-  participant API as OpenAPI
-  App->>CP: new ControlPlaneClient("cn-southwest-2")
-  CP->>CP: Constants.getRegion / getControlPlaneEndpoint
-  CP->>CP: CredentialProviders.resolveBasic
-  CP->>CB: withCredential / withHttpConfig / withEndpoint
-  CB->>AC: build()
-  CP-->>App: 持有 syncClient/asyncClient
-  App->>CP: getSyncClient()
-  CP-->>App: AgentArtsClient
-  App->>AC: listCoreRuntimes(request)
-  AC->>API: GET /v1/core/runtimes（SDK-HMAC-SHA256）
-  API-->>AC: 200 JSON
-  AC-->>App: ListCoreRuntimesResponse
-```
-
-调用伪代码：
+调用代码示例：
 
 ```java
 ControlPlaneClient cp = new ControlPlaneClient("cn-southwest-2");
@@ -528,29 +454,7 @@ int total = resp.getTotal();
 | region 属性 | `region: str` | 生效 region |
 | endpoint 属性 | `endpoint: str` | 生效 endpoint |
 
-Python 调用时序：
-
-```mermaid
-sequenceDiagram
-  autonumber
-  participant App as 应用
-  participant CP as ControlPlaneClient
-  participant HC as HttpConfig
-  participant AC as AgentArtsClient
-  participant API as OpenAPI
-  App->>CP: ControlPlaneClient("cn-southwest-2")
-  CP->>CP: get_region / get_control_plane_endpoint
-  CP->>HC: get_default_config + timeout + ssl
-  CP->>CP: create_credential()
-  CP->>AC: new_builder().build()
-  CP-->>App: sync_client / async_client
-  App->>AC: list_core_runtimes(request)
-  AC->>API: GET /v1/core/runtimes（SDK-HMAC-SHA256）
-  API-->>AC: 200 JSON
-  AC-->>App: ListCoreRuntimesResponse
-```
-
-调用伪代码：
+调用代码示例：
 
 ```python
 from huaweicloudsdkagentarts.v1 import ListCoreRuntimesRequest
@@ -603,20 +507,20 @@ SDK不涉及
 | | API 调用过载 | 否 | 由服务端进行接口限流 |
 | 数据可靠性 | 数据冗余 | 否 | 无数据持久化 |
 | | 数据/事务一致性 | 否 | 无事务 |
-| | 数通传输可靠性 | 是 | 依赖上游 SDK 的 HTTP 重试与连接复用 |
+| | 数通传输可靠性 | 是 | 依赖上游 unionSDK 的 HTTP 重试与连接复用 |
 | | 误删除或恶意删除找回 | 否 | 无数据 |
 | 系统可靠性 | 全局影响系统命令 | 否 | 不执行系统命令 |
 | | 系统底层/内核技术引用 | 否 | 无 |
 | | 自动化处置功能 | 否 | 无 |
 | 故障管理 | 故障监控 | 否 | SDK 无监控上报 |
-| | 故障隔离 | 是 | 控制面异常不影响数据面调用链 |
+| | 故障隔离 | 是 | 管理面异常不影响数据面调用链 |
 | | 故障恢复 | 是 | 无状态，进程重启即恢复 |
 | 无单点架构 | 节点冗余 | 否 | 客户端库无节点 |
 | | 容灾 1.2 | 否 | 无状态 |
 | | 跨 AZ | 否 | 无部署形态 |
 | | 跨 Region | 否 | 单 region 调用 |
 
-可靠性要点：控制面 raw 通道与数据面自研栈相互隔离，控制面异常不阻断数据面；客户端无状态，故障恢复依赖进程重启；超时、重试、连接池由上游 `huaweicloud-sdk-core` 统一承载。
+可靠性要点：管理面 raw 通道与数据面自研栈相互隔离，管理面异常不阻断数据面；客户端无状态，故障恢复依赖进程重启；超时、重试、连接池由上游 `huaweicloud-sdk-core` 统一承载。
 
 ## 3.1 可靠性设计点
 
@@ -624,7 +528,7 @@ SDK不涉及
 
 | 设计点 | 已实现方式 |
 | --- | --- |
-| 超时与重试 | 控制面超时由生成 client 承载：**Java/Python 均默认 30s**（Java 已显式 `setConnectionTimeout(30)`/`setReadTimeout(30)`）；重试默认 0、可配置（Java 0~30，通过 `*Invoker` + `withRetry`；Python 0~10，通过 `retry_times`）；数据面由自研栈自身超时控制。Node.js 待对齐 |
+| 超时与重试 | 管理面超时由生成 client 承载：**Java/Python 均默认 30s**（Java 已显式 `setConnectionTimeout(30)`/`setReadTimeout(30)`）；重试默认 0、可配置（Java 0~30，通过 `*Invoker` + `withRetry`；Python 0~10，通过 `retry_times`）；数据面由自研栈自身超时控制。 |
 | 快速失败 | region/endpoint/凭据/SSL 在构造期解析，失败即抛上游原生异常，不返回半初始化对象 |
 | 异步防扩散 | 提供异步 client（Java `AgentArtsAsyncClient` / Python `async_client`），避免同步阻塞 |
 | 依赖版本一致性 | root POM 统一版本、BOM 登记模块、Python `pyproject` 约束 + `uv.lock` 锁定 |
@@ -719,132 +623,57 @@ SDK不涉及
 
 本特性为客户端 SDK 能力，不新增服务端接口，无服务端性能规格要求。
 
-性能要点：
+性能设计要点：
 
-- 上游生成 client（`AgentArtsClient` / `AgentArtsAsyncClient`，由 huaweicloud-sdk 生成包提供）复用底层连接池，避免重复建连。
+- 上游生成 client（`AgentArtsClient` / `AgentArtsAsyncClient`，由 huaweicloud-sdk 生成包提供）复用底层http连接池，避免重复建连。
 - `HttpConfig.timeout` 可配置，防止长时间阻塞。
-- 控制面调用与数据面调用相互独立，不共享请求链路。
-- 依赖升级不改变存量调用路径，存量性能特征不变。
+- 管理面调用与数据面调用相互独立，不共享请求链路。
+- 依赖升级不改变存量调用路径，存量管理面接口调用性能不变。
 
 # 6可服务性设计
 
 ## 6.1 日志与定位
 
-- ### 6.1.1 现状与差异
+### 6.1.1 现状
  
- | 位置 | 日志现状 |
- | --- | --- |
- | 生成包 `agentarts`（Java/Python） | 无日志（无 Logger/logger 引用），调用全部经 core 发出 |
- | HuaweiCloud core（Java） | **有访问日志**：`HcClient.printAccessLog`（`HcClient.java:611`）经 `HuaweiCloud-SDK-Access` 以 INFO 输出 method/URL/status/content-length/`X-Request-Id`/耗时 ms；**有重试日志**：`SyncInvoker` INFO 输出第几次重试、延迟、上限；另有解析/凭据/DNS 重试日志 |
- | HuaweiCloud core（Python） | **访问日志已实现但默认静默**：`http_handler.default_response_handler` 以 INFO 输出 method/url/status/content-length/elapsed/`X-Request-Id`，格式与 Java 一致；但 logger 名为 `HuaweiCloud-SDK-<Client>`、`propagate=False` 且不加 handler（`client.py:221-223`），**只有调用 `with_stream_log`/`with_file_log` 才可见**。另有 `exception_handler` 以 ERROR 区分 SslHandShake / HostUnreachable / Connection 并输出 RetryError 终态 |
- | AgentArts SDK 业务模块 | runtime/identity/gateway/memory/tools/CLI 有业务日志 |
- | **新增 `ControlPlaneClient`（Java/Python）** | **已补构造日志**（region/endpoint/timeout/retryTimes/SSL/凭据类型名/生成包版本，不含 AK/SK） |
+
+| 位置 | 日志现状 |
+| --- | --- |
+| `unionSDK agentarts`（Java/Python） | 无日志（无 Logger/logger 引用），调用全部经 core 发出 |
+| HuaweiCloud core（Java） | **有访问日志**：`HcClient.printAccessLog`经 `HuaweiCloud-SDK-Access` 以 INFO 输出 method/URL/status/content-length/`X-Request-Id`/耗时 ms；**有重试日志**：`SyncInvoker` INFO 输出第几次重试、延迟、上限；另有解析/凭据/DNS 重试日志 |
+| HuaweiCloud core（Python） | **访问日志已实现但默认静默**：`http_handler.default_response_handler` 以 INFO 输出 method/url/status/content-length/elapsed/`X-Request-Id`，格式与 Java 一致；但 logger 名为 `HuaweiCloud-SDK-<client></client>`、`propagate=False` 且不加 handler，**只有调用 `with_stream_log`/`with_file_log` 才可见**。另有 `exception_handler` 以 ERROR 区分 SslHandShake / HostUnreachable / Connection 并输出 RetryError 终态 |
+| AgentArts SDK 业务模块 | runtime/identity/gateway/memory/tools/CLI 有业务日志 |
+
+### 6.1.2 需补充的观测日志
  
+ | 编号 | 日志 | 内容 | 时机/级别 |
+ | --- | --- | --- | --- |
+ | L1 | 构造日志 | 新增打印region、endpoint、timeout、retryTimes、SSL 模式、凭据来源类型（不打 AK/SK）、生成包版本 | 构造完成时 INFO |
+ | L2 | 关键失败打印 | 操作名、endpoint、失败类型（timeout/ssl/connection/service-side）、配置的超时与重试值；服务端错误附 httpStatus 与 requestId | 超时/连接/SSL WARN + 最终失败 ERROR；服务端 ERROR |
+ | L3 | Python 请求摘要可见 | 上游已实现但默认静默（见 6.1.1）。经 `HttpHandler.add_response_handler` 输出一行：method、**path（不含 query）**、status、requestId、耗时，走 SDK 自身 logger | INFO |
  
- 
- 结论（2026-12-10 按源码与端到端实测修正）：**上游 core 并非静默**——Java 侧请求摘要与重试打印已齐备；Python 侧请求摘要**已实现但默认静默**，连接失败分类已齐备。原先"生成包静默、需自建观测体系"的判断不成立。真实缺口只有三项，见 6.1.5。
- 
-- ### 6.1.2 需补充的观测日志
- 
- | 编号 | 日志 | 内容 | 时机/级别 | 状态 |
- | --- | --- | --- | --- | --- |
- | 已完成 | 构造日志 | region、endpoint、timeout、retryTimes、SSL 模式、凭据来源类型（不打 AK/SK）、生成包版本 | 构造完成时 INFO | 两语言均已实现 |
- | L1 | 使重试真正生效 | Java CLI 原直调生成 client、从未经 `withRetry`，`retryTimes` 是死配置；现全部管理面调用经 `ControlPlaneClient.invoke(...)` 应用既有重试策略，重试打印由上游 `SyncInvoker` 输出 | 上游 INFO | **已实现** |
- | L2 | 关键失败打印 | 操作名、endpoint、失败类型（timeout/ssl/connection/service-side）、配置的超时与重试值；服务端错误附 httpStatus 与 requestId | 超时/连接/SSL WARN + 最终失败 ERROR；服务端 ERROR | **已实现** |
- | L3 | Python 请求摘要可见 | 上游已实现但默认静默（见 6.1.1）。经 `HttpHandler.add_response_handler` 输出一行：method、**path（不含 query）**、status、requestId、耗时，走 SDK 自身 logger | INFO | **已实现** |
- 
- 
- 
- 说明：
- 
- - 失败日志只记录 `status + requestId + 错误类型`，**不打印 request/response body、Authorization、token**。
- - **上游已有的打印一律沿用，不重复实现**：Java 的请求摘要与重试过程、Python 的连接失败分类均已存在。
- - 不做统一 schema、不做共享日志助手、不为存量 façade 补日志，详见 6.1.5。
-- ### 6.1.3 脱敏与日志级别
+### 6.1.3 脱敏与日志级别
  
  - **禁止打印**：AK/SK、`Authorization`、token、含敏感字段的 request/response body。
  - **级别约定**：构造 INFO；请求摘要 INFO（与 Java 上游 `HuaweiCloud-SDK-Access` 同级）；重试沿用上游级别（Java INFO、Python ERROR 终态）；超时/连接失败 WARN；最终失败 ERROR。
- - **实现**：Java 用 SLF4J（与现有模块一致）；Python 用 `logging.getLogger(__name__)`。**不新增日志框架或统一 schema 类。**
-- ### 6.1.4 定位手段
+ 
+ - **实现**：Java 用 SLF4J（与现有模块一致）；Python 用 `logging.getLogger(__name__)`。
+### 6.1.4 定位手段
  
  - SDK 不主动打印凭据；调用失败时抛出上游异常，包含 HTTP 状态码与请求 ID。
+ 
  - 用户可通过 `getEndpoint()` / `region` 确认生效 endpoint 与 region，辅助定位配置问题。
- - **请求级定位**：Java 上游 `HuaweiCloud-SDK-Access` 每次调用输出 method/URL/status/requestId/耗时；L3 落地后 Python 侧对等。凭 requestId 可向服务端追溯。
+ 
+ - **请求级定位**：Java 上游unionSDK `HuaweiCloud-SDK-Access` 每次调用输出 method/URL/status/requestId/耗时；L3 落地后 Python 侧对等。凭 requestId 可向服务端追溯。
+ 
  - **失败分类定位**：L2 落地后，超时/连接/SSL/服务端错误在日志中直接可辨，并附 endpoint 与生效的 timeout/retryTimes，无需翻堆栈即可判断是配置问题还是网络/服务端问题。
+ 
  - **重试可观测**：L1 落地后，配置的 `retryTimes` 真正生效，上游输出第几次重试与延迟，可区分"一次即失败"与"重试耗尽"。
-### 6.1.5 管理面日志方案（最小必要）
-
-**原则：不新建日志体系。** 本次管理面改为复用上游生成包，上游 core 已有的打印一律沿用，只补真正缺的关键失败信息。不做统一 schema、不做共享日志助手、不引入 `channel` 之类对本次定位无用的字段。
-
-#### 上游已有的打印（直接沿用，不重复实现）
-
-| 能力 | Java 上游 core | Python 上游 core |
-| --- | --- | --- |
-| 请求摘要 | **已有**：`HcClient.printAccessLog` 以 INFO 输出 method、URL、status、content-length、**`X-Request-Id`**、**耗时 ms**，logger 名 `HuaweiCloud-SDK-Access` | **已实现但默认静默**：`default_response_handler` 同格式输出，但 logger `HuaweiCloud-SDK-<Client>` 设 `propagate=False` 且无 handler，需 `with_stream_log`/`with_file_log` 才可见 |
-| 重试过程 | **已有**：`SyncInvoker` 以 INFO 输出"第几次重试、延迟多少毫秒、重试上限" | **已有**：`process_retry_error` 以 ERROR 输出 RetryError 终态 |
-| 连接失败分类 | 仅 DNS 重试 warn，`DefaultExceptionHandler` 不打日志 | **已有**：ERROR 区分 SslHandShake / HostUnreachable / Connection |
-| 超时 | 有 `CallTimeoutException` / `ConnectionTimeoutException` 类型，**无专门日志** | 归入 ConnectionException 的 ERROR |
-| 构造参数 | 无 | 无 |
-
-实测样例（Java 端到端日志，上游自带）：
-
-```
-INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweicloud.com/v1/core/runtimes?name=my-agent&limit=10&offset=1" 200 654 b6bda98dfae0d3a415fca16e66b6dfdb 553
-```
-
-即 method / URL / status / 字节数 / requestId / 耗时已齐备，**无需再建"请求摘要"能力**。
-
-#### 本次已具备
-
-`ControlPlaneClient` 构造日志（Java/Python 各一条，INFO）：region、endpoint、timeout、retryTimes、SSL 模式、**凭据类型名**、生成包版本。**不含 AK/SK**，已有用例守护。
-
-#### 真正要补的三项
-
-| # | 缺口 | 补法 | 级别 |
-| --- | --- | --- | --- |
-| L1 | **Java CLI 配了 `retryTimes` 却从不生效**：CLI 直调 `getSyncClient().xxx()`，全程未调用 `withRetry`，因此重试根本不发生，上游的重试日志也就永远不会出现 | 让 CLI 的管理面调用经 `ControlPlaneClient.withRetry(...)`，使已配置的重试真正生效；重试过程日志由上游 `SyncInvoker` 输出，不自己写 | —（功能修正） |
-| L2 | **Java 超时/连接失败无明确打印**：异常被抛出但不落日志，用户只看到堆栈 | 在管理面调用失败处补一条打印，含**操作名、endpoint、失败类型（超时/连接/SSL）、配置的超时值与重试次数**；有 requestId 则带上 | 超时/连接失败 **WARN**，最终失败 **ERROR** |
-| L3 | **Python 无请求摘要**，与 Java 不对等，定位时缺少 status/requestId/耗时 | 在管理面调用侧补一条极简摘要：method、path、status、requestId、耗时。**不做 façade 侧改造、不建共享助手** | INFO（与 Java 上游同级） |
-
-#### 实现落点（均为上游公开 API，不改上游、不新建框架）
-
-| 编号 | 落点 | 说明 |
-| --- | --- | --- |
-| L1 | Java `ControlPlaneClient.withRetry(SyncInvoker)` **已存在**，只是 CLI 从未调用 | 生成类调用改用 `xxxInvoker(request)` 取 invoker 后经 `withRetry(...).invoke()`；补充类调用用 **公开构造器** `new SyncInvoker<>(request, meta, control.getHcClient())` 同样经 `withRetry`。两条路径统一，重试打印由上游 `SyncInvoker` 输出 |
-| L2 | Java 管理面调用的失败处理处 | 捕获上游异常后分类打印：`CallTimeoutException`/`ConnectionTimeoutException` → 超时；`ConnectionException` → 连接；SSL 相关 → SSL；`ServiceResponseException` → 服务端错误（带 status 与 requestId）。附 endpoint、配置的 timeout/retryTimes。**只打印分类与上下文，不打印 body/Authorization/token** |
-| L3 | Python `HttpHandler.add_response_handler(fun)` + `ClientBuilder.with_http_handler(handler)` | 二者均为**上游公开 API**。追加一个 response handler，从 `response.request` 取 method 与 URL（**只取 path，丢弃 query**，避免敏感查询值入日志）、`response.status_code`、`X-Request-Id`、`response.elapsed` 耗时，以 INFO 输出一行摘要，走 SDK 自身 logger。**不修改 site-packages、不包装生成 client、`ControlPlaneClient` 仍原样暴露生成 client**。<br>**为何不直接开上游日志**：`with_stream_log` 会把上游全部 INFO 日志打到 stdout（含完整 URL 与 content-length），改动面更大且与 CLI 输出混叠；本方案只增一行受控摘要。<br>**注意**：上游 core 3.1.225 的 Python 侧用 `requests` 而非 httpx，`response` 上**没有** `.method`/`.path`，须从 `response.request`（`PreparedRequest`）取；`path_url` 仍含 query，故用 `urlsplit(url).path` |
-
-#### 明确不做
-
-- 统一日志 schema、`channel` / `operation` / `retryAttempt` / `errorType` 等字段规范
-- 共享日志助手（Java `SdkLog` / `RequestLog`）
-- 为存量 façade 客户端（`RuntimeClient`、`IdentityServiceClient`、`IAMServiceClient`、`SWRServiceClient`、`memory_service` 等）补构造日志
-- 端点切换（from→to）日志、requestId 全链路贯穿改造
-- `BaseHttpClient` / `http_client` 的通用改造
-
-理由：本次是管理面复用上游生成包，上游已覆盖请求摘要与重试打印；façade 属兼容层且计划下线，为其建日志体系投入产出不成立。
-
-#### 验收标准与实测证据（2026-12-10）
-
-- 管理面调用失败时，日志能直接看出**失败类型、endpoint、requestId（若有）**，无需翻堆栈 —— **已实测**：
-  ```
-  WARN  Control-plane call failed: operation=ListCoreRuntimes endpoint=https://127.0.0.1:9 classification=connection timeoutSeconds=30 retryTimes=0 error=ConnectionException: …
-  ERROR Control-plane operation failed: operation=ListCoreRuntimes endpoint=https://127.0.0.1:9 classification=connection timeoutSeconds=30 retryTimes=0 …
-  ```
-  非法域名组同样输出 `classification=connection … HostUnreachableException … Name or service not known`；抽掉 AK/SK 组输出明确的凭据加载失败信息且**不含 AK/SK**。
-- 配置了 `retryTimes > 0` 时重试确实发生 —— **单测已证**：retryTimes=2 与 =1 均 2 次尝试后成功，=0 恰好 1 次尝试后抛出；生成 invoker 路径同样重试。**CLI 未暴露 retry 开关，默认 0，故真实云端未触发重试**，此项以单测为证据。
-- 构造日志与任何日志中**不出现 AK/SK 明文** —— 两语言均有用例守护，L2 用例另断言不打印服务端 errorMsg 与 body。
-- 不新增日志框架、不新增统一 schema 类 —— 满足：Java 仅在 `ControlPlaneClient` 内加两个 `invoke` 重载与一个私有 `logFailure`/`classify`；Python 仅加一个模块级 `_log_response` 函数。
-- Python 摘要实测行：
-  ```
-  ControlPlane request: method=GET path=/v1/core/runtimes status=200 request_id=f75031d56543fe0273c127d185e3a425 duration_ms=370.7
-  ```
-- **CLI 业务输出不变**：走 façade 的命令（如 `gateway list`）输出完全不变；已迁移的 `destroy` 仅多出日志行，业务文本（`nothing to delete` / `Failed to destroy`）与退出码不变。Java 侧日志走 SLF4J→stderr，stdout 黄金输出用例全通过。
+ 
 
 ## 6.2 升级与回退
 
-- Java 通过 BOM 统一版本，升级仅需调整 `huaweicloud-sdk.version`。**注意：AgentArts Java SDK 上游发布当前因采购费用问题阻断，版本停在 3.1.225**；机制虽在，但新增管理面 API 需待发布恢复后才能通过升版本获得。Python 侧不受此限制，两侧能力面短期内会存在差距。
-- 版本号大小不代表内容对齐：Java 3.1.225 与 Python 3.1.224 的模型覆盖面并不一致，判断能力是否对齐需比对具体类与方法，不能依据版本号。
+- Java 通过 BOM 统一版本，升级仅需调整 `huaweicloud-sdk.version`。
 - Python 通过 `pyproject.toml` 版本约束升级，`uv.lock` 锁定开发实际版本。
 - 回退时降低依赖版本即可；raw 通道为新增能力，不影响存量方法，理论上无需回退。
 - 建议发布前核对 BOM 与 root POM 版本属性一致，并登记 `huaweicloud-sdk-agentarts`。
@@ -852,7 +681,7 @@ INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweiclou
 ## 6.3 版本兼容与演进策略
 
 1. **raw 跟随上游生成包**：raw 通道不手写包装，新增管理面 API 仅需升级生成包版本即可用；破坏性变更由生成包版本承载。
-2. **façade 冻结与下线**：façade 作为兼容层冻结在当前 API，仅接受安全/严重缺陷修复；破坏性变更不在 façade 上打补丁，统一走 raw + 新大版本，对原有facade类的老接口封装代码，在文档中说明下线日期日期，保留旧版本tag。
+2. **façade 冻结与下线**：façade 作为兼容层冻结在当前 API，仅接受安全/严重缺陷修复；破坏性变更不在 façade 上打补丁，对原有facade类的老接口封装代码，在文档中说明下线日期日期，保留旧版本tag。
 
 # 7资料设计
 
@@ -862,19 +691,19 @@ INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweiclou
 
 当前需求是否涉及租户侧资料刷新：Y
 
-| 资料名称 | 涉及资料刷新的情况说明 | 是否刷新资料（Y/N） | 改动点或不涉及原因 |
-| --- | --- | --- | --- |
-| SDK介绍 | SDK 整体介绍与能力概览 | Y | 增加控制面 raw 通道与双通道（raw 主推、façade 兼容）说明 |
-| SDK应用框架 | 框架集成与使用方式 | Y | 说明 raw 通道在框架中的接入方式 |
-| 快速开始 | 快速上手示例 | Y | 增加 Java/Python/Node.js raw 通道调用示例 |
-| CLI | agentarts-toolkit-cli 使用说明 | Y | CLI 控制面调用迁移到 raw 通道后，更新命令说明与示例 |
-| Runtime SDK | 运行时相关 API | Y | 增加控制面 raw 通道下 runtime 管理面方法调用说明 |
-| CodeInterpreter SDK | 代码解释器 SDK | Y | 增加控制面 raw 通道下 代码解释器 方法调用说明 |
-| Browser SDK | 浏览器客户端 SDK | Y | 增加控制面 raw 通道下 浏览器 管理面方法调用说明 |
-| Memory SDK | 记忆库 SDK | Y | 增加控制面 raw 通道下记忆库管理面方法调用说明 |
-| Identity SDK | 身份 SDK | Y | 增加控制面 raw 通道下身份/凭据相关方法调用说明 |
-| Gateway SDK | 网关 SDK | Y | 增加控制面 raw 通道下网关管理面方法调用说明 |
-| Model-Management SDK | 模型管理 SDK | Y | 增加控制面 raw 通道下模型管理方法调用说明 |
+本次agentArts 运行时SDK资料会进行大版本改动，以下为新版SDK资料内可能会涉及的改动，供参考
+
+| 文件 | 变更 |
+| --- | --- |
+| `迁移已有应用.md` | 末尾新增「管理面调用迁移（新增）」小节，给出 `ControlPlaneClient` 示例 |
+| `快速开始-1.md` | Code Interpreter 创建处新增 `create_core_code_interpreter` 示例，保留原 `create_code_interpreter` |
+| `快速开始-3.md` | Gateway 查询处新增 `list_core_gateways` 示例，保留原 `GatewayClient.list_gateways` |
+| `Memory-SDK-快速开始.md` | Space 创建处新增 `create_core_space` 示例，保留原 `MemoryClient.create_space` |
+| `Space-Session-与记忆操作.md` | Space 创建处新增 `create_core_space` 示例，保留原 `create_space` |
+| `RuntimeClient-管理-Runtime-与调用.md` | Runtime 创建处新增 `create_core_runtime` 示例，保留原 `RuntimeClient.create_agent` |
+| `Gateway-与-Target-管理.md` | Gateway 创建处新增 `create_core_gateway` 示例，保留原 `create_gateway` |
+
+每个插入点都标注「**推荐使用新调用方式（管理面）**」，并保留「**原调用方式（暂时保留）**」，引导用户切换。
 
 ## 7.2管理员侧资料
 
@@ -886,10 +715,18 @@ INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweiclou
 
 ## 7.3其他资料
 
-可能涉及以下资料：
+涉及以下资料：
 
-- **GitHub README**：在 `agentarts-sdk-java` / `agentarts-sdk-python` 仓的 README 增加控制面 raw 通道的简介与快速示例。
-- **AgentArts SDK代码仓内文档（doc）**：增加「控制面 API 如何新增和调用」的说明——新增管理面 API 时仅需升级上游生成包版本，并通过 raw 通道构造生成 Request 直接调用；façade 为兼容层，不再新增包装。
+- **GitHub README**：在 `agentarts-sdk-java` / `agentarts-sdk-python` 仓的 README 增加管理面 raw 通道的简介与快速示例。
+- ****GitHub代码仓内开发指南等文档修改（docs\\cn**\\sdk\_user\_guide******）****： 
+ `**management_plane_migration.md**`：管理面 API 调用方式变更说明 + 原有的client定位（新增） 
+ `**management_plane_api_extension.md**`：如何新增和调用管理面 API（新增） 
+ `**tools_user_guide.md**`：Tools 使用指导（`**CodeInterpreter**` 为数据面客户端） 
+ `**gateway_user_guide.md**`：Gateway 使用指导（`**GatewayClient**` 为管理面旧封装） 
+ `**memory_user_guide.md**`：Memory 使用指导（`**MemoryClient**` 为数据面客户端） 
+ `**model_provider_user_guide.md**`：模型管理使用指导（`**CustomModelProviderClient**` 为管理面旧封装） 
+ `**runtime_user_guide.md**`：Runtime 使用指南（`**RuntimeClient**` 为数据面客户端） 
+ `**browser_user_guide.md**`：Browser 使用指南（`**Browser**` 为数据面客户端）
 
 # 8Story/Task任务列表
 
@@ -897,8 +734,8 @@ INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweiclou
 
 | 编号 | 类型 | 标题 | 所属仓库 | 依赖 |
 | --- | --- | --- | --- | --- |
-| US-CODE | Story | AgentArts SDK 控制面 raw 通道代码开发（Java/Python/Node.js） | 多仓 | 无 |
-| US-DOC | Story | AgentArts SDK 控制面 raw 通道资料撰写 | 资料 | US-CODE |
+| US-CODE | Story | AgentArts SDK 管理面 raw 通道代码开发（Java/Python） | 多仓 | 无 |
+| US-DOC | Story | AgentArts SDK 管理面 raw 通道资料撰写 | 资料 | US-CODE |
 
 ## 开发任务（Task）
 
@@ -908,21 +745,29 @@ INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweiclou
 | T2 | Python 依赖升版与 lock 刷新 | agentarts-sdk-python | T1 |
 | T3 | Java `agentarts-sdk-controlplane` 模块与 `ControlPlaneClient` | agentarts-sdk-java | 无 |
 | T4 | Java root POM 与 BOM 注册及版本升级 | agentarts-sdk-java | T3 |
-| T5 | Node.js 控制面 raw 通道（仓库待提供） | Node.js 仓 | 无 |
-| T6 | 存量回归与只读联调验证 | 多仓 | T2、T4、T5 |
-| T7 | 资料撰写（7 本租户文档） | 资料 | T1、T3、T5 |
-| T8 | CLI 控制面调用迁移到 raw 通道（本轮交付 Destroy；其余保留 façade，见 SF-4） | agentarts-toolkit-cli | T3 |
-
-> T8 说明：CLI 真正的控制面调用只有 3 处（`DestroyOperation`、`RuntimeResolver.discoverAccessEndpoint`、`DeployOperation.createAgentartsRuntime`）；`RuntimeCommand` 与 `InvokeOperation` 全为数据面，不在范围。本轮交付 `DestroyOperation` 迁移并以 5 个黄金输出用例回归（CLI 104 → 109 通过），对外命令参数与 stdout 输出不变。其余各处保留 façade，原因与解除条件见 SF-4：均依赖上游补字段或接口调整，而 AgentArts Java SDK 上游发布当前阻断（停在 3.1.225），短期无法解除。SWR 镜像、`LocalRuntimeClient` 本地 dev、`invokeAgentRaw` 数据面始终不在范围。
+| T5 | Node.js 管理面 raw 通道（12月15号后才能开发） | Node.js 仓 | 无 |
+| T6 | 存量回归与只读接口蓝区调用验证 | 多仓 | T2、T4、T5 |
+| T7 | 资料撰写 | 资料 | T1、T3、T5 |
+| T8 | CLI 管理面调用迁移到 raw 通道 | agentarts-sdk-java、python | T3 |
 
 # 9测试建议
 
-详见[测试指南](FE2026112500229-test-guide.md)。
+功能测试：
 
-管理面改用华为云SDK生成包，数据面不变；缺口用临时补充类。
+- Java/Python 分别以 `cn-southwest-2` 构造 `ControlPlaneClient`，调通11月之后新增的管理面只读接口。
+- CLI参考官网文档，准备服务器资源，进行云上端到端部署验证。
+ 
 
-**五类验证**：①功能：两语言各调通 10 个只读接口，补充类验 JSON 并做负对照。②异常：超时、重试、连接失败、构造异常，指向坏 endpoint 可造出。③兼容：存量只读全回归、数据面抽验、端到端资源清零、新旧输出逐字节对比。④安全：日志零凭据，不打印 body 与 query，默认校验 TLS。⑤上游缺陷按签名归 U1–U6，不提单。
+异常测试：构造超时、重试、连接失败等异常，通过指向坏endpoint可达成。
 
-**前提**：账号须有资源，空账号不执行响应反序列化会掩盖缺陷（8/10 变 7/10）。
+兼容性测试：
 
-**红线**：CLI 参数与 stdout、存量签名、数据面行为不得变。
+- 存量管理面只读接口回归验证；
+- 数据面接口抽验；
+ 
+- CLI本地验证；
+ 
+
+安全测试：
+
+- 日志中不出现 AK/SK 明文。
