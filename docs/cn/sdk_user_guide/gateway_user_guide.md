@@ -34,54 +34,56 @@ export HUAWEICLOUD_SDK_SK="your-secret-key"
 ### 基本用法示例
 
 ```python
-from agentarts.sdk.gateway import GatewayClient
-
-# 初始化客户端
-client = GatewayClient()
-
-# 创建网关
-result = client.create_gateway(
-    name="my-gateway",
-    description="我的网关",
-    protocol_type="mcp",
-    authorizer_type="iam"
+from agentarts.sdk.service import ControlPlaneClient
+from huaweicloudsdkagentarts.v1 import (
+    CreateCoreGatewayRequest,
+    CreateCoreGatewayRequestBody,
+    CreateCoreGatewayTargetRequest,
+    CreateCoreGatewayTargetRequestBody,
+    ListCoreGatewaysRequest,
 )
 
-gateway_id = None
-if result.success:
-    gateway_id = result.data.get("gateway_id")
-    print(f"网关创建成功，ID: {gateway_id}")
-else:
-    print(f"创建网关失败: {result.error}")
+cp = ControlPlaneClient("cn-southwest-2")
 
-# 创建目标
-if gateway_id is not None:
-    target_result = client.create_gateway_target(
-        gateway_id=gateway_id,
-        name="my-target",
-        description="我的目标",
-        target_configuration={
-            "mcp_server": {
-                "endpoint": "https://example.com/mcp",
-                "server_type": "sse"
-            }
-        }
+# 创建网关
+gateway = cp.sync_client.create_core_gateway(
+    CreateCoreGatewayRequest(
+        body=CreateCoreGatewayRequestBody(
+            name="my-gateway",
+            description="我的网关",
+            protocol_type="mcp",
+            authorizer_type="iam",
+        )
     )
+)
+gateway_id = gateway.gateway_id
 
-    if target_result.success:
-        target = target_result.data.get("target")
-        target_id = target.get("target_id")
-        print(f"目标创建成功，ID: {target_id}")
-    else:
-        print(f"创建目标失败: {target_result.error}")
+# 创建网关目标
+target = cp.sync_client.create_core_gateway_target(
+    CreateCoreGatewayTargetRequest(
+        gateway_id=gateway_id,
+        body=CreateCoreGatewayTargetRequestBody(
+            name="my-target",
+            description="我的目标",
+            target_configuration={
+                "mcp_server": {
+                    "endpoint": "https://example.com/mcp",
+                    "server_type": "sse",
+                }
+            },
+        ),
+    )
+)
+print(target.target_id)
 
-# 列出网关
-list_result = client.list_gateways()
-if list_result.success:
-    print(f"总网关数: {list_result.data.get('total', 0)}")
-    for gateway in list_result.data.get('gateways', []):
-        print(f"- {gateway.get('name')} (ID: {gateway.get('gateway_id')})")
+# 查询网关列表
+resp = cp.sync_client.list_core_gateways(ListCoreGatewaysRequest(limit=10))
+print(resp.total)
+for item in resp.gateways or []:
+    print(item.gateway_id, item.name)
 ```
+
+> **客户端定位**：`GatewayClient` 是管理面旧封装，新增代码请统一使用 `ControlPlaneClient`；下文 `GatewayClient` 方法仅作存量对照，后续下线。
 
 ## 管理面方法调用
 
@@ -454,19 +456,18 @@ list_gateway_targets(
 
 ```python
 import logging
-from agentarts.sdk.gateway import GatewayClient
+from agentarts.sdk.service import ControlPlaneClient
+from huaweicloudsdkagentarts.v1 import CreateCoreGatewayRequest, CreateCoreGatewayRequestBody
 
 try:
-    client = GatewayClient()
-    result = client.create_gateway(name="my-gateway")
-    
-    if not result.success:
-        logging.error(f"创建网关失败: {result.error}")
-        
+    cp = ControlPlaneClient("cn-southwest-2")
+    resp = cp.sync_client.create_core_gateway(
+        CreateCoreGatewayRequest(body=CreateCoreGatewayRequestBody(name="my-gateway"))
+    )
+    print(resp.gateway_id)
 except ValueError as e:
     # 参数验证错误
     logging.error(f"参数错误: {e}")
-    
 except Exception as e:
     # 网络、认证或其他系统错误
     logging.error(f"系统错误: {e}")

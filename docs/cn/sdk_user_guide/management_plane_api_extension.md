@@ -4,6 +4,8 @@
 
 智能体调用、流式输出、文件上传下载等数据面接口的调用方式不变，请参见各服务使用指导。
 
+> **客户端定位**：管理面统一使用 `ControlPlaneClient`；`MemoryClient`、`RuntimeClient`、`CodeInterpreter`、`Browser` 为数据面客户端，不用于管理面。
+
 > **须知**
 >
 > 为与华为云SDK保持同步更新，管理面方法的调用方式发生变更，需使用请求类构造参数，调用后返回对应的响应类。原有调用方式暂时保留，后续不再更新，计划下线，建议您尽快完成切换。
@@ -20,7 +22,7 @@ from agentarts.sdk.service import ControlPlaneClient
 cp = ControlPlaneClient("cn-southwest-2")
 ```
 
-区域与访问密钥的配置方式与原有方式一致，详见[环境变量配置](environment_variables.md)。`verify_ssl`、`timeout`、`retry_times`等可选参数与异常说明请参见[管理面API调用方式变更说明](management_plane_migration.md)。
+区域与访问密钥的配置方式与原有方式一致，详见环境变量配置。`verify_ssl`、`timeout`、`retry_times`等可选参数与异常说明请参见[管理面API调用方式变更说明](management_plane_migration.md)。
 
 ### 2. 构造请求类并发起调用
 
@@ -151,4 +153,4 @@ for item in resp.items or []:
 ## 相关文档
 
 - [管理面API调用方式变更说明](management_plane_migration.md)
-- [环境变量配置](environment_variables.md)
+- 环境变量配置

@@ -65,7 +65,7 @@ Maven 依赖（版本由 BOM 统一管理）：
 
 ## 配置项
 
-区域与访问密钥的配置方式与原有方式一致，支持通过环境变量配置，详见[环境变量配置](environment_variables.md)。
+区域与访问密钥的配置方式与原有方式一致，支持通过环境变量配置，详见环境变量配置。
 
 | 能力 | Python | Java |
 | --- | --- | --- |
@@ -98,8 +98,17 @@ ListCoreRuntimesResponse resp = invoker.invoke();
 
 构造客户端时会输出一条摘要日志（区域、服务端地址、超时、重试、SSL模式、凭据来源类型、SDK版本），**不记录访问密钥、Authorization、token或请求体**。
 
-## 原有调用方式
+## 客户端定位
 
-原有高层方法（如`RuntimeClient`、`CodeInterpreter`、`GatewayClient`等提供的方法）的签名、参数、返回值与异常保持不变，存量代码无需改动即可继续运行。
+管理面统一使用 `ControlPlaneClient`；以下客户端严格定位为**数据面客户端**，不再承担管理面职责：
 
-这些方法后续不再更新，计划下线。新增代码建议直接使用本文的调用方式。
+| 客户端 | 定位 | 数据面能力 | 管理面 |
+| --- | --- | --- | --- |
+| `RuntimeClient` | 数据面 | Agent 调用、文件上传下载、会话 | 已迁移到 `ControlPlaneClient` |
+| `MemoryClient` | 数据面 | 会话、消息、记忆读写 | 记忆空间/API Key 已迁移到 `ControlPlaneClient` |
+| `CodeInterpreter` | 数据面 | 会话、代码/命令执行、文件传输 | 代码解释器 CRUD 已迁移到 `ControlPlaneClient` |
+| `Browser` | 数据面 | 会话、浏览器自动化 | 浏览器/Profile 已迁移到 `ControlPlaneClient` |
+| `GatewayClient` | 管理面旧封装 | — | 建议直接使用 `ControlPlaneClient` |
+| `CustomModelProviderClient` | 管理面旧封装 | — | 建议直接使用 `ControlPlaneClient` |
+
+> 存量管理面方法暂时保留、后续不再更新并计划下线；新增代码请统一使用 `ControlPlaneClient`。数据面调用方式不变。

@@ -14,7 +14,7 @@ AgentArts Runtime SDK 提供了将 Agent 封装为 HTTP/WebSocket 服务的能�
 | `RequestContext` | 请求上下文数据模型，包含 session_id、request_id 等信息 |
 | `AgentArtsRuntimeContext` | 全局上下文管理器，基于 contextvars 实现，支持异步安全访问 |
 | `ControlPlaneClient` | 管理面客户端，使用华为云SDK请求类管理 Agent 运行时等云上资源 |
-| `RuntimeClient` | 运行时客户端，提供存量管理面方法与数据面方法（调用、文件上传下载等） |
+| `RuntimeClient` | **数据面客户端**，提供 Agent 调用、文件上传下载、会话等数据面方法；管理面（Runtime/Endpoint 等）统一使用 `ControlPlaneClient` |
 
 ### 服务端点
 
@@ -40,7 +40,7 @@ Runtime SDK 依赖以下环境变量：
 | `HUAWEICLOUD_SDK_REGION` | 华为云区域 | 是（部署到华为云时） |
 | `AGENTARTS_RUNTIME_DATA_ENDPOINT` | Runtime 数据面端点 | 否（自定义端点时） |
 
-> **Note:** 更多环境变量配置请参考 [环境变量配置指南](environment_variables.md)。
+> **Note:** 更多环境变量配置请参考 环境变量配置指南。
 
 ### 框架版本要求
 
