@@ -769,6 +769,9 @@ SDK不涉及
  
  - SDK 不主动打印凭据；调用失败时抛出上游异常，包含 HTTP 状态码与请求 ID。
  - 用户可通过 `getEndpoint()` / `region` 确认生效 endpoint 与 region，辅助定位配置问题。
+ - **请求级定位**：Java 上游 `HuaweiCloud-SDK-Access` 每次调用输出 method/URL/status/requestId/耗时；L3 落地后 Python 侧对等。凭 requestId 可向服务端追溯。
+ - **失败分类定位**：L2 落地后，超时/连接/SSL/服务端错误在日志中直接可辨，并附 endpoint 与生效的 timeout/retryTimes，无需翻堆栈即可判断是配置问题还是网络/服务端问题。
+ - **重试可观测**：L1 落地后，配置的 `retryTimes` 真正生效，上游输出第几次重试与延迟，可区分"一次即失败"与"重试耗尽"。
 ### 6.1.5 管理面日志方案（最小必要）
 
 **原则：不新建日志体系。** 本次管理面改为复用上游生成包，上游 core 已有的打印一律沿用，只补真正缺的关键失败信息。不做统一 schema、不做共享日志助手、不引入 `channel` 之类对本次定位无用的字段。
@@ -802,6 +805,14 @@ INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweiclou
 | L1 | **Java CLI 配了 `retryTimes` 却从不生效**：CLI 直调 `getSyncClient().xxx()`，全程未调用 `withRetry`，因此重试根本不发生，上游的重试日志也就永远不会出现 | 让 CLI 的管理面调用经 `ControlPlaneClient.withRetry(...)`，使已配置的重试真正生效；重试过程日志由上游 `SyncInvoker` 输出，不自己写 | —（功能修正） |
 | L2 | **Java 超时/连接失败无明确打印**：异常被抛出但不落日志，用户只看到堆栈 | 在管理面调用失败处补一条打印，含**操作名、endpoint、失败类型（超时/连接/SSL）、配置的超时值与重试次数**；有 requestId 则带上 | 超时/连接失败 **WARN**，最终失败 **ERROR** |
 | L3 | **Python 无请求摘要**，与 Java 不对等，定位时缺少 status/requestId/耗时 | 在管理面调用侧补一条极简摘要：method、path、status、requestId、耗时。**不做 façade 侧改造、不建共享助手** | INFO（与 Java 上游同级） |
+
+#### 实现落点（均为上游公开 API，不改上游、不新建框架）
+
+| 编号 | 落点 | 说明 |
+| --- | --- | --- |
+| L1 | Java `ControlPlaneClient.withRetry(SyncInvoker)` **已存在**，只是 CLI 从未调用 | 生成类调用改用 `xxxInvoker(request)` 取 invoker 后经 `withRetry(...).invoke()`；补充类调用用 **公开构造器** `new SyncInvoker<>(request, meta, control.getHcClient())` 同样经 `withRetry`。两条路径统一，重试打印由上游 `SyncInvoker` 输出 |
+| L2 | Java 管理面调用的失败处理处 | 捕获上游异常后分类打印：`CallTimeoutException`/`ConnectionTimeoutException` → 超时；`ConnectionException` → 连接；SSL 相关 → SSL；`ServiceResponseException` → 服务端错误（带 status 与 requestId）。附 endpoint、配置的 timeout/retryTimes。**只打印分类与上下文，不打印 body/Authorization/token** |
+| L3 | Python `HttpHandler.add_response_handler(fun)` + `ClientBuilder.with_http_handler(handler)` | 二者均为**上游公开 API**。追加一个 response handler，从 `response` 取 method、path、status、`X-Request-Id`、`elapsed` 耗时，以 INFO 输出一行摘要。**不修改 site-packages、不包装生成 client、`ControlPlaneClient` 仍原样暴露生成 client** |
 
 #### 明确不做
 
