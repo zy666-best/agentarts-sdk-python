@@ -734,87 +734,91 @@ SDK不涉及
  
  | 位置 | 日志现状 |
  | --- | --- |
- | 生成包 `agentarts`（Java/Python） | 无日志（无 Logger/logger 引用） |
- | HuaweiCloud core（Java/Python） | 仅少量解析/凭据/异常日志；Java `HuaweiCloud-SDK-Access` 定义了但未使用，无访问日志 |
+ | 生成包 `agentarts`（Java/Python） | 无日志（无 Logger/logger 引用），调用全部经 core 发出 |
+ | HuaweiCloud core（Java） | **有访问日志**：`HcClient.printAccessLog`（`HcClient.java:611`）经 `HuaweiCloud-SDK-Access` 以 INFO 输出 method/URL/status/content-length/`X-Request-Id`/耗时 ms；**有重试日志**：`SyncInvoker` INFO 输出第几次重试、延迟、上限；另有解析/凭据/DNS 重试日志 |
+ | HuaweiCloud core（Python） | 无访问日志；`exception_handler` 以 ERROR 区分 SslHandShake / HostUnreachable / Connection，并输出 RetryError 终态；另有凭据日志 |
  | AgentArts SDK 业务模块 | runtime/identity/gateway/memory/tools/CLI 有业务日志 |
- | **新增 raw 通道 `ControlPlaneClient`（Java/Python）** | **0 日志**（构造/调用/重试均不可观测） |
+ | **新增 `ControlPlaneClient`（Java/Python）** | **已补构造日志**（region/endpoint/timeout/retryTimes/SSL/凭据类型名/生成包版本，不含 AK/SK） |
  
  
  
- 结论：生成包"静默"、raw 通道无观测，存在观测缺口；应在 `ControlPlaneClient` 层补充，避免依赖上游生成包。
+ 结论（2026-12-10 按源码与端到端实测修正）：**上游 core 并非静默**——Java 侧请求摘要与重试打印已齐备，Python 侧连接失败分类已齐备。原先"生成包静默、需自建观测体系"的判断不成立。真实缺口只有三项，见 6.1.5。
  
 - ### 6.1.2 需补充的观测日志
  
- | 优先级 | 日志 | 内容 | 时机/级别 |
+ | 编号 | 日志 | 内容 | 时机/级别 |
  | --- | --- | --- | --- |
- | P0 | 构造日志 | region、endpoint、timeout、retryTimes、SSL 模式（true/false/CA）、凭据来源类型（不打 AK/SK）、SDK 版本 | 构造完成时 INFO/DEBUG |
- | P1 | 调用摘要 | method、path、status、latencyMs、requestId、retryAttempt | 每次调用 DEBUG；失败 WARN/ERROR |
- | P1 | 重试/端点切换 | attempt、reason（连接异常/429）、delayMs；Java endpoint 切换 from→to | 重试时 WARN |
- | P2 | 关联 ID/指标 | `X-Request-Id` / `SdkExchange` id 写入日志；可选成功/失败计数、P50/P95 延迟、重试次数 | 调用摘要中携带 |
+ | 已完成 | 构造日志 | region、endpoint、timeout、retryTimes、SSL 模式、凭据来源类型（不打 AK/SK）、生成包版本 | 构造完成时 INFO |
+ | L1 | 使重试真正生效 | Java CLI 直调生成 client、从未经 `withRetry`，`retryTimes` 是死配置；改为经 `withRetry` 后，重试打印由上游 `SyncInvoker` 输出 | 上游 INFO |
+ | L2 | 关键失败打印 | 操作名、endpoint、失败类型（超时/连接/SSL/服务端错误）、配置的超时与重试值、requestId（若有） | 超时/连接 WARN，最终失败 ERROR |
+ | L3 | Python 请求摘要 | method、path、status、requestId、耗时（对齐 Java 上游已有能力） | INFO |
  
  
  
  说明：
  
  - 失败日志只记录 `status + requestId + 错误类型`，**不打印 request/response body、Authorization、token**。
- - 生成包 core 已有异常/解析日志，raw 通道**只补"构造 + 调用摘要 + 重试上下文"**，避免重复。
+ - **上游已有的打印一律沿用，不重复实现**：Java 的请求摘要与重试过程、Python 的连接失败分类均已存在。
+ - 不做统一 schema、不做共享日志助手、不为存量 façade 补日志，详见 6.1.5。
 - ### 6.1.3 脱敏与日志级别
  
  - **禁止打印**：AK/SK、`Authorization`、token、含敏感字段的 request/response body。
- - **级别约定**：构造/生命周期 INFO；逐调用 DEBUG；重试 WARN；失败 ERROR。
- - **实现**：Java 用 SLF4J（与现有模块一致）；Python 用 `logging.getLogger(__name__)`。
+ - **级别约定**：构造 INFO；请求摘要 INFO（与 Java 上游 `HuaweiCloud-SDK-Access` 同级）；重试沿用上游级别（Java INFO、Python ERROR 终态）；超时/连接失败 WARN；最终失败 ERROR。
+ - **实现**：Java 用 SLF4J（与现有模块一致）；Python 用 `logging.getLogger(__name__)`。**不新增日志框架或统一 schema 类。**
 - ### 6.1.4 定位手段
  
  - SDK 不主动打印凭据；调用失败时抛出上游异常，包含 HTTP 状态码与请求 ID。
  - 用户可通过 `getEndpoint()` / `region` 确认生效 endpoint 与 region，辅助定位配置问题。
-### 6.1.5 日志体系拉齐（façade + raw）
- 
- **统一日志 schema**（façade 与 raw 共用）：
- 
- | 字段 | 说明 |
- | --- | --- |
- | channel | `raw` / `facade` |
- | operation | façade 业务名（如 `createAgent`）或 raw 生成方法名（如 `createCoreRuntime`） |
- | method / path | HTTP 方法与路径 |
- | status | HTTP 状态码 |
- | latencyMs | 耗时（毫秒） |
- | requestId | `X-Request-Id` / `SdkExchange` id |
- | retryAttempt | 重试次数（0 表示首次） |
- | errorType | 失败类型（脱敏后的异常类/错误码） |
- 
- 
- 
- **统一日志级别**：构造/生命周期 INFO；调用摘要 DEBUG；重试/端点切换 WARN；失败 ERROR。
- 
- **façade 需补充的日志**：
- 
- 1. **构造日志**：为 façade 客户端补 region/endpoint/timeout/retry/SSL/凭据来源（不打 AK/SK）。涉及 Java `RuntimeClient`、`IdentityServiceClient`、`IAMServiceClient`、`SWRServiceClient`；Python `runtime_client`、`identity_client`、`iam_client`、`swr_client`、`memory_service`。
- 2. **请求摘要**：在 Java `BaseHttpClient` / Python `http_client` 统一记录 method/path/status/latencyMs/requestId。现状是 Java 仅错误日志、Python 仅 request debug，需补齐响应状态与耗时。
- 3. **重试/端点切换**：Java `BaseHttpClient` 目前只有 DNS 重试告警，需补通用重试与端点切换（from→to）；Python 需补重试日志。
- 4. **业务语义日志保留**：如 Python `runtime_client` 的 agent 创建/更新/删除日志，保留语义并补充 requestId/operation 字段，不并入协议摘要。
- 
- **统一实现方式**：
- 
- - 新增共享日志助手：Java `SdkLog` / `RequestLog`（SLF4J），Python `agentarts.sdk.utils.logging`；raw 与 façade 都调用同一助手，保证字段一致。
- - 脱敏规则集中在助手内：禁止 AK/SK、`Authorization`、token、含敏感字段的 body。
- - 避免与上游 core 日志重复：core 已有异常/解析日志，SDK 侧只补"构造 + 摘要 + 重试"。
- 
- **落地优先级**：
- 
- | 优先级 | 内容 | 范围 |
- | --- | --- | --- |
- | P0 | raw 构造日志 | `ControlPlaneClient`（Java/Python） |
- | P1 | façade 构造日志 + 请求摘要 | `BaseHttpClient` / `http_client` |
- | P2 | 重试/端点切换 + requestId 贯穿 | façade + raw |
- | P2 | 共享日志助手与 schema 统一 | Java/Python |
- 
- 
- 
- **验收标准**：
- 
- - 同一操作在 raw 与 façade 下日志字段一致（channel 区分来源）。
- - 失败日志含 `status + requestId + errorType`，无敏感信息。
- - façade 下线前，两套通道保持同一 schema。
+### 6.1.5 管理面日志方案（最小必要）
+
+**原则：不新建日志体系。** 本次管理面改为复用上游生成包，上游 core 已有的打印一律沿用，只补真正缺的关键失败信息。不做统一 schema、不做共享日志助手、不引入 `channel` 之类对本次定位无用的字段。
+
+#### 上游已有的打印（直接沿用，不重复实现）
+
+| 能力 | Java 上游 core | Python 上游 core |
+| --- | --- | --- |
+| 请求摘要 | **已有**：`HcClient.printAccessLog` 以 INFO 输出 method、URL、status、content-length、**`X-Request-Id`**、**耗时 ms**，logger 名 `HuaweiCloud-SDK-Access` | 无 |
+| 重试过程 | **已有**：`SyncInvoker` 以 INFO 输出"第几次重试、延迟多少毫秒、重试上限" | **已有**：`process_retry_error` 以 ERROR 输出 RetryError 终态 |
+| 连接失败分类 | 仅 DNS 重试 warn，`DefaultExceptionHandler` 不打日志 | **已有**：ERROR 区分 SslHandShake / HostUnreachable / Connection |
+| 超时 | 有 `CallTimeoutException` / `ConnectionTimeoutException` 类型，**无专门日志** | 归入 ConnectionException 的 ERROR |
+| 构造参数 | 无 | 无 |
+
+实测样例（Java 端到端日志，上游自带）：
+
+```
+INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweicloud.com/v1/core/runtimes?name=my-agent&limit=10&offset=1" 200 654 b6bda98dfae0d3a415fca16e66b6dfdb 553
+```
+
+即 method / URL / status / 字节数 / requestId / 耗时已齐备，**无需再建"请求摘要"能力**。
+
+#### 本次已具备
+
+`ControlPlaneClient` 构造日志（Java/Python 各一条，INFO）：region、endpoint、timeout、retryTimes、SSL 模式、**凭据类型名**、生成包版本。**不含 AK/SK**，已有用例守护。
+
+#### 真正要补的三项
+
+| # | 缺口 | 补法 | 级别 |
+| --- | --- | --- | --- |
+| L1 | **Java CLI 配了 `retryTimes` 却从不生效**：CLI 直调 `getSyncClient().xxx()`，全程未调用 `withRetry`，因此重试根本不发生，上游的重试日志也就永远不会出现 | 让 CLI 的管理面调用经 `ControlPlaneClient.withRetry(...)`，使已配置的重试真正生效；重试过程日志由上游 `SyncInvoker` 输出，不自己写 | —（功能修正） |
+| L2 | **Java 超时/连接失败无明确打印**：异常被抛出但不落日志，用户只看到堆栈 | 在管理面调用失败处补一条打印，含**操作名、endpoint、失败类型（超时/连接/SSL）、配置的超时值与重试次数**；有 requestId 则带上 | 超时/连接失败 **WARN**，最终失败 **ERROR** |
+| L3 | **Python 无请求摘要**，与 Java 不对等，定位时缺少 status/requestId/耗时 | 在管理面调用侧补一条极简摘要：method、path、status、requestId、耗时。**不做 façade 侧改造、不建共享助手** | INFO（与 Java 上游同级） |
+
+#### 明确不做
+
+- 统一日志 schema、`channel` / `operation` / `retryAttempt` / `errorType` 等字段规范
+- 共享日志助手（Java `SdkLog` / `RequestLog`）
+- 为存量 façade 客户端（`RuntimeClient`、`IdentityServiceClient`、`IAMServiceClient`、`SWRServiceClient`、`memory_service` 等）补构造日志
+- 端点切换（from→to）日志、requestId 全链路贯穿改造
+- `BaseHttpClient` / `http_client` 的通用改造
+
+理由：本次是管理面复用上游生成包，上游已覆盖请求摘要与重试打印；façade 属兼容层且计划下线，为其建日志体系投入产出不成立。
+
+#### 验收标准
+
+- 管理面调用失败时，日志能直接看出**失败类型（超时/连接/SSL/服务端错误）、endpoint、requestId（若有）**，无需翻堆栈
+- 配置了 `retryTimes > 0` 时，重试确实发生且能看到上游重试打印
+- 构造日志与任何日志中**不出现 AK/SK 明文**
+- 不新增日志框架、不新增统一 schema 类
 
 ## 6.2 升级与回退
 
@@ -903,7 +907,7 @@ SDK不涉及
 | Java `agentarts-sdk-controlplane` 模块（T3） | `root_ca_certificates`（U5） |
 | Java root POM 与 BOM 一致性（T4） | AgentIdentity 服务自身接口 |
 | Python CLI `destroy` 迁移（T8） | 数据面：`invoke` 调用链、`dev` 本地服务、文件上传下载、SWR 镜像构建推送 |
-| Java CLI `destroy` + `deploy` + endpoint 发现迁移（T8 进行到底） | §6.1.5 日志 P1/P2（未实现，单独排期） |
+| Java CLI `destroy` + `deploy` + endpoint 发现迁移（T8 进行到底） | §6.1.5 的 L1/L2/L3 三项日志补齐（未实现，单独排期） |
 | 补充类（临时过渡，见 9.7） | gateway/memory 高层客户端迁移 |
 
 ## 9.2 环境准备
