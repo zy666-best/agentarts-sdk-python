@@ -406,7 +406,8 @@ print(resp.total)
 
 Existing high-level clients keep their signatures and return types. Agent invocation, streaming
 and file transfer are unchanged.
-See the [management plane migration guide](docs/cn/sdk_user_guide/management_plane_migration.md).
+See the [management plane migration guide](docs/cn/sdk_user_guide/management_plane_migration.md)
+and [how to add and call management-plane APIs](docs/cn/sdk_user_guide/management_plane_api_extension.md).
 
 ## CLI Commands Reference
 
@@ -480,6 +481,7 @@ Refer to [Huawei Cloud AgentArts Documentation](https://docs.huaweicloud.com/age
 ## Documentation
 
 - [Management Plane Migration](docs/cn/sdk_user_guide/management_plane_migration.md) - Updated call style for management-plane APIs; the previous style is retained but no longer updated
+- [Management Plane API Extension](docs/cn/sdk_user_guide/management_plane_api_extension.md) - How to call management-plane APIs and get newly released ones by upgrading `huaweicloudsdkagentarts`
 - [SDK User Guides](docs/cn/sdk_user_guide/) - Memory, Code Interpreter, Gateway
 - [CLI User Guides](docs/cn/toolkit_user_guide/) - init, config, deploy, invoke, destroy
 - [Contributing Guide](CONTRIBUTING.md) - Development setup and guidelines

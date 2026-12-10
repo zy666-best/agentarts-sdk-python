@@ -206,7 +206,7 @@ async with AsyncAgentCore.auto() as core:          # 统一入口
 - 形态约束：raw 通道固定上游类型，需保证跨上游版本的字段稳定性。
 - 边界约束：数据面、`BaseHTTPClient`、存量 façade 方法不在本阶段改动范围。
 - 网络约束：endpoint 默认由 region 推导，可通过 `AGENTARTS_CONTROL_ENDPOINT` 覆盖。
-- 依赖一致性约束：root POM 的 `huaweicloud-sdk.version` 为 3.1.225，而 BOM 的同名属性仍为 3.1.207 且未登记 `huaweicloud-sdk-agentarts`。**BOM 是集中管理依赖版本的物料清单，使用方引入 BOM 后按其中版本解析依赖**；二者不一致会导致使用方拉到旧版本、缺失 controlplane 依赖，出现编译失败或 `NoClassDefFoundError`。因此发布前必须统一 BOM 版本并补登记，避免使用方版本漂移。
+- 依赖一致性约束：root POM 与 BOM 的 `huaweicloud-sdk.version` 必须一致，且 BOM 必须登记 `huaweicloud-sdk-agentarts`。**BOM 是集中管理依赖版本的物料清单，使用方引入 BOM 后按其中版本解析依赖**；二者不一致会导致使用方拉到旧版本、缺失 controlplane 依赖，出现编译失败或 `NoClassDefFoundError`。**现状：已统一为 3.1.225，BOM 已补登记 `huaweicloud-sdk-agentarts`，与 root POM 的 5 个 huaweicloud artifact 完全一致（2026-12-09 核对）。**
 
 ### 2.1.2 租户功能约束/依赖
 | 功能约束维度 | 目的 | 考虑维度 | 是否涉及 | 约束描述 |
@@ -407,11 +407,11 @@ flowchart TD
 ```mermaid
 flowchart LR
   ROOT["root pom.xml<br/>modules + version 3.1.225"] --> MOD["agentarts-sdk-controlplane/pom.xml"]
-  ROOT --> BOM["agentarts-sdk-bom/pom.xml<br/>登记 controlplane"]
+  ROOT --> BOM["agentarts-sdk-bom/pom.xml<br/>登记 controlplane + agentarts<br/>version 3.1.225"]
   MOD --> DEP["huaweicloud-sdk-agentarts<br/>huaweicloud-sdk-core"]
   PY["pyproject.toml<br/>>=3.1.223"] --> LOCK["uv.lock"]
   PY --> INIT["service/__init__.py 导出"]
-  LOCK --> PKG["安装 3.1.224"]
+  LOCK --> PKG["安装 agentarts/core 3.1.225<br/>agentidentity/iam/swr 3.1.224"]
 ```
 
 #### SF-4 CLI 控制面调用迁移

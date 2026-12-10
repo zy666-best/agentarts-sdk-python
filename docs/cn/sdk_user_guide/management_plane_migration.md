@@ -56,8 +56,12 @@ Maven 依赖（版本由 BOM 统一管理）：
 - [Gateway 使用指导](gateway_user_guide.md)（网关、网关目标）
 - [Memory 使用指导](memory_user_guide.md)（记忆空间）
 - [模型管理使用指导](model_provider_user_guide.md)（模型提供商、模型服务、模型代理）
+- [Runtime 使用指南](runtime_user_guide.md)（Agent 运行时、访问方式、版本、规格、标签）
+- [Browser 使用指南](browser_user_guide.md)（浏览器、浏览器配置文件、标签、会话管理）
 
 请求类与响应类的字段说明、是否必选、取值范围，请参见[API参考](https://support.huaweicloud.com/api-agentarts/agentarts_07_0001.html)。
+
+如何升级依赖以获取新发布的管理面 API，以及如何查询可用方法与字段，请参见[如何新增和调用管理面 API](management_plane_api_extension.md)。
 
 ## 配置项
 
@@ -68,7 +72,7 @@ Maven 依赖（版本由 BOM 统一管理）：
 | 区域 | 构造入参；为空时从环境变量解析 | 构造入参；为空时从环境变量解析 |
 | 服务端地址 | `AGENTARTS_CONTROL_ENDPOINT`环境变量覆盖，否则按区域拼接 | 同左 |
 | SSL校验 | `verify_ssl`：`True` / `False` / CA证书路径 | `ignoreSslVerification`，默认校验开启 |
-| 超时 | `timeout`，默认30秒 | 第5个构造参数`timeoutSeconds`，默认30秒 |
+| 超时 | `timeout`，默认30秒 | 构造参数`timeoutSeconds`，默认30秒，作用于连接与读超时 |
 | 重试 | `retry_times`，默认0 | `retryTimes`，取值0~30，默认0；配合`withRetry(invoker)`使用，仅对连接异常重试 |
 
 Java 重试示例：
