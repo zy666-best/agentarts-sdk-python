@@ -1,88 +1,33 @@
 """
-Custom model provider client backed by the generated AgentArts control-plane SDK.
+Model Provider HTTP Client Module
 
-All management-plane calls (model providers, model services, model proxies and
-model management quotas) are routed through ``ControlPlaneClient`` (the generated
-``AgentArtsClient``) instead of hand-written HTTP. Public method signatures and
-``RequestResult`` return values are preserved so the CLI is unchanged.
-
-Request fidelity: the generated request bodies declare every field the legacy
-client sent, so only those fields are populated. Nested configuration objects and
-tag/unbinding lists are user-supplied JSON; they are assigned as-is and the
-upstream serializer passes dicts/lists through unchanged, preserving the exact
-legacy payload. No supplement classes are required for these models.
+Provides HTTP client implementation for model provider, model service and
+model proxy operations on the AgentArts model gateway.
 """
 
 import json
 from typing import Any
 
-from huaweicloudsdkagentarts.v1 import (
-    BatchDisassociateModelProxiesRequest,
-    BatchDisassociateModelProxiesRequestBody,
-    CreateCustomModelProviderModelRequest,
-    CreateCustomModelProviderModelRequestBody,
-    CreateCustomModelProviderRequest,
-    CreateCustomModelProviderRequestBody,
-    CreateModelProxyRequest,
-    CreateModelProxyRequestBody,
-    DeleteCustomModelProviderModelRequest,
-    DeleteCustomModelProviderRequest,
-    ListCustomModelProviderModelsRequest,
-    ListCustomModelProvidersRequest,
-    ListModelManagementQuotasRequest,
-    ShowCustomModelProviderModelRequest,
-    ShowCustomModelProviderRequest,
-    UpdateCustomModelProviderModelRequest,
-    UpdateCustomModelProviderModelRequestBody,
-    UpdateCustomModelProviderRequest,
-    UpdateCustomModelProviderRequestBody,
-    UpdateModelProxyRequest,
-    UpdateModelProxyRequestBody,
-)
-from huaweicloudsdkcore.exceptions.exceptions import SdkException, ServiceResponseException
-from huaweicloudsdkcore.utils.http_utils import sanitize_for_serialization
-
-from agentarts.sdk.service.http_client import RequestResult
+from agentarts.sdk.service.http_client import BaseHTTPClient, RequestConfig, RequestResult
 from agentarts.sdk.service.iam_client import IAMClient
 from agentarts.sdk.utils.common import generate_random_string
+from agentarts.sdk.utils.constant import get_control_plane_endpoint
 
 
-class CustomModelProviderClient:
+class CustomModelProviderClient(BaseHTTPClient):
     """
-    Custom model provider client for the model gateway.
+    Custom model provider client for making API calls to the model gateway.
 
-    Thin adapter over ``ControlPlaneClient`` for model providers, model services,
-    model proxies and model management quotas.
+    Inherits from BaseHTTPClient to provide service-specific API methods for
+    model providers, model services, model proxies and model management quotas.
     """
 
     def __init__(self, verify_ssl: bool = True):
+        config = RequestConfig()
+        config.base_url = f"{get_control_plane_endpoint()}/v1/core"
+        config.verify_ssl = verify_ssl
         self.verify_ssl = verify_ssl
-        self._control = None
-
-    def _api(self):
-        """Lazily build the generated control-plane client (AK/SK credential chain)."""
-        if self._control is None:
-            from agentarts.sdk.service import ControlPlaneClient
-
-            self._control = ControlPlaneClient(verify_ssl=self.verify_ssl)
-        return self._control.sync_client
-
-    def _execute(self, call) -> RequestResult:
-        """Run a generated-client call and adapt it to the legacy RequestResult."""
-        try:
-            response = call(self._api())
-            data = sanitize_for_serialization(response) if response is not None else None
-            return RequestResult(success=True, status_code=200, data=data)
-        except ServiceResponseException as e:
-            return RequestResult(
-                success=False,
-                status_code=e.status_code,
-                data={"error_code": e.error_code, "error_msg": e.error_msg},
-                error=e.error_msg,
-            )
-        except SdkException as e:
-            # Keep BaseHTTPClient's wording so CLI output is unchanged on transport failure.
-            return RequestResult(success=False, status_code=0, error=f"Request error: {e}")
+        super().__init__(config, open_ak_sk=True)
 
     # ------------------------------------------------------------------ #
     # Model provider management
@@ -115,16 +60,19 @@ class CustomModelProviderClient:
         if network_configuration is None:
             network_configuration = {"network_mode": "public"}
 
-        body = CreateCustomModelProviderRequestBody(
-            name=name,
-            base_url=base_url,
-            credential_configuration=credential_configuration,
-            network_configuration=network_configuration,
-            description=description,
-            tags=tags,
-        )
-        request = CreateCustomModelProviderRequest(body=body)
-        return self._execute(lambda api: api.create_custom_model_provider(request))
+        payload = {
+            "name": name,
+            "base_url": base_url,
+            "credential_configuration": credential_configuration,
+            "network_configuration": network_configuration,
+            "description": description,
+            "tags": tags
+        }
+
+        # Remove None values
+        payload = {k: v for k, v in payload.items() if v is not None}
+
+        return self.post("/custom-model-providers", json=payload)
 
     def update_model_provider(
         self,
@@ -174,16 +122,19 @@ class CustomModelProviderClient:
             msg = f"At least one parameter must be provided for update. Available fields: {', '.join(updateable_fields)}"
             raise ValueError(msg)
 
-        body = UpdateCustomModelProviderRequestBody(
-            name=name,
-            base_url=base_url,
-            credential_configuration=credential_configuration,
-            network_configuration=network_configuration,
-            description=description,
-            tags=tags,
-        )
-        request = UpdateCustomModelProviderRequest(custom_model_provider_id=model_provider_id, body=body)
-        return self._execute(lambda api: api.update_custom_model_provider(request))
+        payload = {
+            "name": name,
+            "base_url": base_url,
+            "credential_configuration": credential_configuration,
+            "network_configuration": network_configuration,
+            "description": description,
+            "tags": tags
+        }
+
+        # Remove None values
+        payload = {k: v for k, v in payload.items() if v is not None}
+
+        return self.put(f"/custom-model-providers/{model_provider_id}", json=payload)
 
     def delete_model_provider(self, model_provider_id: str) -> RequestResult:
         """
@@ -195,8 +146,7 @@ class CustomModelProviderClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = DeleteCustomModelProviderRequest(custom_model_provider_id=model_provider_id)
-        return self._execute(lambda api: api.delete_custom_model_provider(request))
+        return self.delete(f"/custom-model-providers/{model_provider_id}")
 
     def get_model_provider(self, model_provider_id: str) -> RequestResult:
         """
@@ -208,8 +158,7 @@ class CustomModelProviderClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = ShowCustomModelProviderRequest(custom_model_provider_id=model_provider_id)
-        return self._execute(lambda api: api.show_custom_model_provider(request))
+        return self.get(f"/custom-model-providers/{model_provider_id}")
 
     def list_model_providers(
         self,
@@ -238,17 +187,21 @@ class CustomModelProviderClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = ListCustomModelProvidersRequest(
-            name=name,
-            id=model_provider_id,
-            tag_key_exists=tag_key_exists,
-            tag_key_matches=tag_key_matches,
-            tag_value_matches=tag_value_matches,
-            tag_match_policy=tag_match_policy,
-            limit=limit,
-            offset=offset,
-        )
-        return self._execute(lambda api: api.list_custom_model_providers(request))
+        params = {
+            "name": name,
+            "id": model_provider_id,
+            "tag_key_exists": tag_key_exists,
+            "tag_key_matches": tag_key_matches,
+            "tag_value_matches": tag_value_matches,
+            "tag_match_policy": tag_match_policy,
+            "limit": limit,
+            "offset": offset
+        }
+
+        # Remove None values
+        params = {k: v for k, v in params.items() if v is not None}
+
+        return self.get("/custom-model-providers", params=params)
 
     # ------------------------------------------------------------------ #
     # Model service management
@@ -276,15 +229,18 @@ class CustomModelProviderClient:
         Returns:
             RequestResult: Result of the API call
         """
-        body = CreateCustomModelProviderModelRequestBody(
-            model=model,
-            model_service_name=model_service_name,
-            type=type_,
-            protocol=protocol,
-            description=description,
-        )
-        request = CreateCustomModelProviderModelRequest(custom_model_provider_id=model_provider_id, body=body)
-        return self._execute(lambda api: api.create_custom_model_provider_model(request))
+        payload = {
+            "model": model,
+            "model_service_name": model_service_name,
+            "type": type_,
+            "protocol": protocol,
+            "description": description
+        }
+
+        # Remove None values
+        payload = {k: v for k, v in payload.items() if v is not None}
+
+        return self.post(f"/custom-model-providers/{model_provider_id}/models", json=payload)
 
     def update_model(
         self,
@@ -332,17 +288,21 @@ class CustomModelProviderClient:
             msg = f"At least one parameter must be provided for update. Available fields: {', '.join(updateable_fields)}"
             raise ValueError(msg)
 
-        body = UpdateCustomModelProviderModelRequestBody(
-            model=model,
-            model_service_name=model_service_name,
-            type=type_,
-            protocol=protocol,
-            description=description,
+        payload = {
+            "model": model,
+            "model_service_name": model_service_name,
+            "type": type_,
+            "protocol": protocol,
+            "description": description
+        }
+
+        # Remove None values
+        payload = {k: v for k, v in payload.items() if v is not None}
+
+        return self.put(
+            f"/custom-model-providers/{model_provider_id}/models/{model_id}",
+            json=payload
         )
-        request = UpdateCustomModelProviderModelRequest(
-            custom_model_provider_id=model_provider_id, model_id=model_id, body=body
-        )
-        return self._execute(lambda api: api.update_custom_model_provider_model(request))
 
     def delete_model(self, model_provider_id: str, model_id: str) -> RequestResult:
         """
@@ -355,8 +315,7 @@ class CustomModelProviderClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = DeleteCustomModelProviderModelRequest(custom_model_provider_id=model_provider_id, model_id=model_id)
-        return self._execute(lambda api: api.delete_custom_model_provider_model(request))
+        return self.delete(f"/custom-model-providers/{model_provider_id}/models/{model_id}")
 
     def get_model(self, model_provider_id: str, model_id: str) -> RequestResult:
         """
@@ -369,8 +328,7 @@ class CustomModelProviderClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = ShowCustomModelProviderModelRequest(custom_model_provider_id=model_provider_id, model_id=model_id)
-        return self._execute(lambda api: api.show_custom_model_provider_model(request))
+        return self.get(f"/custom-model-providers/{model_provider_id}/models/{model_id}")
 
     def list_models(
         self,
@@ -393,14 +351,17 @@ class CustomModelProviderClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = ListCustomModelProviderModelsRequest(
-            custom_model_provider_id=model_provider_id,
-            model_service_name=model_service_name,
-            id=model_id,
-            limit=limit,
-            offset=offset,
-        )
-        return self._execute(lambda api: api.list_custom_model_provider_models(request))
+        params = {
+            "model_service_name": model_service_name,
+            "id": model_id,
+            "limit": limit,
+            "offset": offset
+        }
+
+        # Remove None values
+        params = {k: v for k, v in params.items() if v is not None}
+
+        return self.get(f"/custom-model-providers/{model_provider_id}/models", params=params)
 
     # ------------------------------------------------------------------ #
     # Model proxy management
@@ -486,18 +447,21 @@ class CustomModelProviderClient:
                     )
                 # If agency already exists (409), assume it has the correct policy and continue
 
-        body = CreateModelProxyRequestBody(
-            custom_model_provider_id=custom_model_provider_id,
-            name=name,
-            description=description,
-            inbound_authorizer_type=inbound_authorizer_type,
-            agency_name=agency_name,
-            inbound_authorizer_configuration=inbound_authorizer_configuration,
-            agent_gateway_id=agent_gateway_id,
-            tags=tags,
-        )
-        request = CreateModelProxyRequest(body=body)
-        return self._execute(lambda api: api.create_model_proxy(request))
+        payload = {
+            "custom_model_provider_id": custom_model_provider_id,
+            "name": name,
+            "description": description,
+            "inbound_authorizer_type": inbound_authorizer_type,
+            "agency_name": agency_name,
+            "inbound_authorizer_configuration": inbound_authorizer_configuration,
+            "agent_gateway_id": agent_gateway_id,
+            "tags": tags
+        }
+
+        # Remove None values
+        payload = {k: v for k, v in payload.items() if v is not None}
+
+        return self.post("/model-proxy", json=payload)
 
     def update_model_proxy(
         self,
@@ -523,9 +487,14 @@ class CustomModelProviderClient:
             msg = f"At least one parameter must be provided for update. Available fields: {', '.join(updateable_fields)}"
             raise ValueError(msg)
 
-        body = UpdateModelProxyRequestBody(tags=tags)
-        request = UpdateModelProxyRequest(gateway_id=gateway_id, body=body)
-        return self._execute(lambda api: api.update_model_proxy(request))
+        payload = {
+            "tags": tags
+        }
+
+        # Remove None values
+        payload = {k: v for k, v in payload.items() if v is not None}
+
+        return self.put(f"/model-proxy/{gateway_id}", json=payload)
 
     def batch_disassociate_model_proxies(
         self,
@@ -544,9 +513,14 @@ class CustomModelProviderClient:
         Returns:
             RequestResult: Result of the API call
         """
-        body = BatchDisassociateModelProxiesRequestBody(unbindings=unbindings)
-        request = BatchDisassociateModelProxiesRequest(body=body)
-        return self._execute(lambda api: api.batch_disassociate_model_proxies(request))
+        payload = {
+            "unbindings": unbindings
+        }
+
+        # Remove None values
+        payload = {k: v for k, v in payload.items() if v is not None}
+
+        return self.post("/model-proxy-batch-disassociate", json=payload)
 
     # ------------------------------------------------------------------ #
     # Model management quotas
@@ -569,9 +543,13 @@ class CustomModelProviderClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = ListModelManagementQuotasRequest(
-            custom_model_provider_id=custom_model_provider_id,
-            limit=limit,
-            offset=offset,
-        )
-        return self._execute(lambda api: api.list_model_management_quotas(request))
+        params = {
+            "custom_model_provider_id": custom_model_provider_id,
+            "limit": limit,
+            "offset": offset
+        }
+
+        # Remove None values
+        params = {k: v for k, v in params.items() if v is not None}
+
+        return self.get("/model-management-quotas", params=params)

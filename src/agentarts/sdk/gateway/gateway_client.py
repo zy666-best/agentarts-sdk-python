@@ -1,92 +1,31 @@
 """
-Gateway client backed by the generated AgentArts control-plane SDK.
+Gateway HTTP Client Module
 
-All management-plane calls are routed through ``ControlPlaneClient`` (the
-generated ``AgentArtsClient``) instead of hand-written HTTP. The public method
-signatures and ``RequestResult`` return values are preserved so the CLI is
-unchanged.
-
-Request fidelity: the generated request bodies declare every field the legacy
-client sent, so only those fields are populated (the generated extras such as
-``agent_gateway_id`` / ``is_check_permission`` are left unset and therefore not
-serialized). Nested configuration objects are user-supplied JSON dicts; they are
-assigned as-is and the upstream serializer
-(``huaweicloudsdkcore.utils.http_utils.sanitize_for_serialization``) passes dicts
-through unchanged, so the exact legacy payload is preserved (including any keys
-the typed nested models do not declare). No supplement classes are required for
-the gateway models.
+Provides HTTP client implementation for MCP (Model Context Protocol) gateway operations.
 """
 
 import json
 from typing import Any
 
-from huaweicloudsdkagentarts.v1 import (
-    CreateCoreGatewayRequest,
-    CreateCoreGatewayRequestBody,
-    CreateCoreGatewayTargetRequest,
-    CreateCoreGatewayTargetRequestBody,
-    DeleteCoreGatewayRequest,
-    DeleteCoreGatewayTargetRequest,
-    ListCoreGatewaysRequest,
-    ListCoreGatewayTargetsRequest,
-    ShowCoreGatewayRequest,
-    ShowCoreGatewayTargetRequest,
-    UpdateCoreGatewayRequest,
-    UpdateCoreGatewayRequestBody,
-    UpdateCoreGatewayTargetRequest,
-    UpdateCoreGatewayTargetRequestBody,
-)
-from huaweicloudsdkcore.exceptions.exceptions import SdkException, ServiceResponseException
-from huaweicloudsdkcore.utils.http_utils import sanitize_for_serialization
-
-from agentarts.sdk.service.http_client import RequestResult
+from agentarts.sdk.service.http_client import BaseHTTPClient, RequestConfig, RequestResult
 from agentarts.sdk.service.iam_client import IAMClient
 from agentarts.sdk.utils.common import generate_random_string
+from agentarts.sdk.utils.constant import get_control_plane_endpoint
 
 
-class GatewayClient:
+class GatewayClient(BaseHTTPClient):
     """
-    Gateway client for MCP (Model Context Protocol) gateway operations.
+    Gateway client for making API calls to Gateway service.
 
-    Thin adapter over ``ControlPlaneClient``; every method builds the generated
-    request, calls the generated ``AgentArtsClient`` and wraps the outcome in a
-    ``RequestResult`` (success body, or the service error code/message).
+    Inherits from BaseHTTPClient to provide service-specific API methods.
     """
 
     def __init__(self, verify_ssl: bool = True):
+        config = RequestConfig()
+        config.base_url = f"{get_control_plane_endpoint()}/v1/core"
+        config.verify_ssl = verify_ssl
         self.verify_ssl = verify_ssl
-        self._control = None
-
-    def _api(self):
-        """Lazily build the generated control-plane client (AK/SK credential chain)."""
-        if self._control is None:
-            from agentarts.sdk.service import ControlPlaneClient
-
-            self._control = ControlPlaneClient(verify_ssl=self.verify_ssl)
-        return self._control.sync_client
-
-    def _execute(self, call) -> RequestResult:
-        """Run a generated-client call and adapt it to the legacy RequestResult.
-
-        Success → ``data`` is the serialized response body (same shape the legacy
-        raw JSON had). Service errors → ``data`` carries error_code/error_msg so
-        the CLI's ``_handle_error`` prints the identical message. Transport
-        errors → ``status_code=0`` and ``error`` set, matching BaseHTTPClient.
-        """
-        try:
-            response = call(self._api())
-            data = sanitize_for_serialization(response) if response is not None else None
-            return RequestResult(success=True, status_code=200, data=data)
-        except ServiceResponseException as e:
-            return RequestResult(
-                success=False,
-                status_code=e.status_code,
-                data={"error_code": e.error_code, "error_msg": e.error_msg},
-                error=e.error_msg,
-            )
-        except SdkException as e:
-            # Keep BaseHTTPClient's wording so CLI output is unchanged on transport failure.
-            return RequestResult(success=False, status_code=0, error=f"Request error: {e}")
+        super().__init__(config, open_ak_sk=True)
 
     def create_gateway(
         self,
@@ -171,25 +110,28 @@ class GatewayClient:
                 # If agency already exists (409), assume it has the correct policy and continue
 
         if log_delivery_configuration is None:
-            log_delivery_configuration = {"enabled": False}
+            log_delivery_configuration = { "enabled": False }
 
         if outbound_network_configuration is None:
             outbound_network_configuration = {"network_mode": "public"}
 
-        body = CreateCoreGatewayRequestBody(
-            name=name,
-            description=description,
-            protocol_type=protocol_type,
-            authorizer_type=authorizer_type,
-            agency_name=agency_name,
-            authorizer_configuration=authorizer_configuration,
-            protocol_configuration=protocol_configuration,
-            log_delivery_configuration=log_delivery_configuration,
-            outbound_network_configuration=outbound_network_configuration,
-            tags=tags,
-        )
-        request = CreateCoreGatewayRequest(body=body)
-        return self._execute(lambda api: api.create_core_gateway(request))
+        payload = {
+            "name": name,
+            "description": description,
+            "protocol_type": protocol_type,
+            "authorizer_type": authorizer_type,
+            "agency_name": agency_name,
+            "authorizer_configuration": authorizer_configuration,
+            "protocol_configuration": protocol_configuration,
+            "log_delivery_configuration": log_delivery_configuration,
+            "outbound_network_configuration": outbound_network_configuration,
+            "tags": tags
+        }
+
+        # Remove None values
+        payload = {k: v for k, v in payload.items() if v is not None}
+
+        return self.post("/gateways", json=payload)
 
     def update_gateway(
         self,
@@ -215,6 +157,7 @@ class GatewayClient:
         Raises:
             ValueError: If all optional parameters are None
         """
+
         # Validate that not all optional parameters are None
         if all(param is None for param in [
             description,
@@ -231,14 +174,17 @@ class GatewayClient:
             msg = f"At least one parameter must be provided for update. Available fields: {', '.join(updateable_fields)}"
             raise ValueError(msg)
 
-        body = UpdateCoreGatewayRequestBody(
-            description=description,
-            protocol_configuration=protocol_configuration,
-            log_delivery_configuration=log_delivery_configuration,
-            tags=tags,
-        )
-        request = UpdateCoreGatewayRequest(gateway_id=gateway_id, body=body)
-        return self._execute(lambda api: api.update_core_gateway(request))
+        payload = {
+            "description": description,
+            "protocol_configuration": protocol_configuration,
+            "log_delivery_configuration": log_delivery_configuration,
+            "tags": tags
+        }
+
+        # Remove None values
+        payload = {k: v for k, v in payload.items() if v is not None}
+
+        return self.put(f"/gateways/{gateway_id}", json=payload)
 
     def delete_gateway(self, gateway_id: str) -> RequestResult:
         """
@@ -250,8 +196,7 @@ class GatewayClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = DeleteCoreGatewayRequest(gateway_id=gateway_id)
-        return self._execute(lambda api: api.delete_core_gateway(request))
+        return self.delete(f"/gateways/{gateway_id}")
 
     def get_gateway(self, gateway_id: str) -> RequestResult:
         """
@@ -263,8 +208,7 @@ class GatewayClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = ShowCoreGatewayRequest(gateway_id=gateway_id)
-        return self._execute(lambda api: api.show_core_gateway(request))
+        return self.get(f"/gateways/{gateway_id}")
 
     def list_gateways(
         self,
@@ -295,18 +239,22 @@ class GatewayClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = ListCoreGatewaysRequest(
-            name=name,
-            status=status,
-            gateway_id=gateway_id,
-            tag_key_exists=tag_key_exists,
-            tag_key_matches=tag_key_matches,
-            tag_value_matches=tag_value_matches,
-            tag_match_policy=tag_match_policy,
-            limit=limit,
-            offset=offset,
-        )
-        return self._execute(lambda api: api.list_core_gateways(request))
+        params = {
+            "name": name,
+            "status": status,
+            "gateway_id": gateway_id,
+            "tag_key_exists": tag_key_exists,
+            "tag_key_matches": tag_key_matches,
+            "tag_value_matches": tag_value_matches,
+            "tag_match_policy": tag_match_policy,
+            "limit": limit,
+            "offset": offset
+        }
+
+        # Remove None values
+        params = {k: v for k, v in params.items() if v is not None}
+
+        return self.get("/gateways", params=params)
 
     def create_gateway_target(
         self,
@@ -337,14 +285,17 @@ class GatewayClient:
         if credential_provider_configuration is None:
             credential_provider_configuration = {"credential_provider_type": "none"}
 
-        body = CreateCoreGatewayTargetRequestBody(
-            name=name,
-            description=description,
-            target_configuration=target_configuration,
-            credential_provider_configuration=credential_provider_configuration,
-        )
-        request = CreateCoreGatewayTargetRequest(gateway_id=gateway_id, body=body)
-        return self._execute(lambda api: api.create_core_gateway_target(request))
+        payload = {
+            "name": name,
+            "description": description,
+            "target_configuration": target_configuration,
+            "credential_provider_configuration": credential_provider_configuration
+        }
+
+        # Remove None values
+        payload = {k: v for k, v in payload.items() if v is not None}
+
+        return self.post(f"/gateways/{gateway_id}/targets", json=payload)
 
     def update_gateway_target(
         self,
@@ -388,14 +339,16 @@ class GatewayClient:
             msg = f"At least one parameter must be provided for update. Available fields: {', '.join(updateable_fields)}"
             raise ValueError(msg)
 
-        body = UpdateCoreGatewayTargetRequestBody(
-            name=name,
-            description=description,
-            target_configuration=target_configuration,
-            credential_provider_configuration=credential_provider_configuration,
-        )
-        request = UpdateCoreGatewayTargetRequest(gateway_id=gateway_id, target_id=target_id, body=body)
-        return self._execute(lambda api: api.update_core_gateway_target(request))
+        payload = {
+            "name": name,
+            "description": description,
+            "target_configuration": target_configuration,
+            "credential_provider_configuration": credential_provider_configuration
+        }
+        # Remove None values
+        payload = {k: v for k, v in payload.items() if v is not None}
+
+        return self.put(f"/gateways/{gateway_id}/targets/{target_id}", json=payload)
 
     def delete_gateway_target(self, gateway_id: str, target_id: str) -> RequestResult:
         """
@@ -408,8 +361,7 @@ class GatewayClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = DeleteCoreGatewayTargetRequest(gateway_id=gateway_id, target_id=target_id)
-        return self._execute(lambda api: api.delete_core_gateway_target(request))
+        return self.delete(f"/gateways/{gateway_id}/targets/{target_id}")
 
     def get_gateway_target(self, gateway_id: str, target_id: str) -> RequestResult:
         """
@@ -422,8 +374,7 @@ class GatewayClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = ShowCoreGatewayTargetRequest(gateway_id=gateway_id, target_id=target_id)
-        return self._execute(lambda api: api.show_core_gateway_target(request))
+        return self.get(f"/gateways/{gateway_id}/targets/{target_id}")
 
     def list_gateway_targets(
         self,
@@ -442,5 +393,12 @@ class GatewayClient:
         Returns:
             RequestResult: Result of the API call
         """
-        request = ListCoreGatewayTargetsRequest(gateway_id=gateway_id, limit=limit, offset=offset)
-        return self._execute(lambda api: api.list_core_gateway_targets(request))
+        params = {
+            "limit": limit,
+            "offset": offset
+        }
+
+        # Remove None values
+        params = {k: v for k, v in params.items() if v is not None}
+
+        return self.get(f"/gateways/{gateway_id}/targets", params=params)
