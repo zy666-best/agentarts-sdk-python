@@ -917,230 +917,50 @@ INFO HuaweiCloud-SDK-Access - "GET https://agentarts.cn-southwest-2.myhuaweiclou
 
 # 9测试建议
 
-本节为转测后的可执行验证指引，全部命令与期望值来自 2026-12-09/10 的实测记录（详见测试报告）。**判定原则：本次改造只保证"复用上游生成包"与"只读接口全通过"；上游生成包自身的字段/类型缺陷不在本次修复范围，见 9.8，请勿作为本次缺陷提单。**
+**可执行的验证指导见独立文档：[`FE2026112500229-test-guide.md`](FE2026112500229-test-guide.md)。** 该文档从开发视角写给测试，含可直接照抄的命令、已实测的输出样例、异常造法与已知上游缺陷的错误签名对照。本节只留结论性要求。
 
-## 9.1 转测范围
+## 9.1 验证方式的优先级
 
-| 在范围 | 不在范围 |
+**外网真实接口调用 > 端到端场景 > 输出对比 > 单测。** 单测通过不能作为验收依据——本次两个真实缺陷（响应类型声明错误、迁移丢失告警）都是单测全绿的情况下，靠真实调用与输出对比才发现的。
+
+## 9.2 必须满足的前提
+
+| 前提 | 原因 |
 | --- | --- |
-| Python `ControlPlaneClient` 装配与导出（T1） | Node.js（T5，仓库未提供） |
-| Python 依赖升版与 lock（T2） | Browser 管理面 API（Java 生成包完全缺失，U4） |
-| Java `agentarts-sdk-controlplane` 模块（T3） | `root_ca_certificates`（U5） |
-| Java root POM 与 BOM 一致性（T4） | AgentIdentity 服务自身接口 |
-| Python CLI `destroy` 迁移（T8） | 数据面：`invoke` 调用链、`dev` 本地服务、文件上传下载、SWR 镜像构建推送 |
-| Java CLI `destroy` + `deploy` + endpoint 发现迁移（T8 进行到底） | 已废弃的"日志体系拉齐"方案（统一 schema、共享助手、façade 构造日志等，见 6.1.5 明确不做） |
-| §6.1.5 的 L1/L2/L3 三项日志补齐（**已实现**） | — |
-| 补充类（临时过渡，见 9.7） | gateway/memory 高层客户端迁移 |
+| **账号下必须有资源**（≥1 运行时、网关、模型提供商、记忆空间） | 空账号不执行响应 items 反序列化，会掩盖类型缺陷。实测：空账号只读扫描 8/10，有资源后 7/10 |
+| 区域 `cn-southwest-2`，凭据走环境变量 | 公网无测试环境；凭据不得入代码、仓库与日志 |
+| 只读接口 `limit` 用 **10** | `limit=5/1` 被服务端拒（`APIGW.0106`），属服务端约束非缺陷 |
+| Java 需 **Maven 3.9+**、`DOCKER_BUILDKIT=0` | 3.6.3 编译失败；SWR 基础版不支持 OCI 格式 |
 
-## 9.2 环境准备
+## 9.3 五类验证的要求
 
-**凭据**：`HUAWEICLOUD_SDK_AK` / `HUAWEICLOUD_SDK_SK` / `HUAWEICLOUD_SDK_REGION=cn-southwest-2`，以环境变量注入进程。**不得写入代码、配置文件或日志**；测试报告中不得出现明文。
-
-**区域**：`cn-southwest-2`，公网，无测试环境。
-
-| 项 | 要求 | 实测踩坑 |
+| 类别 | 要求 | 详见指导文档 |
 | --- | --- | --- |
-| Python | 3.10+，uv | `.venv` 若由 uv 创建则**无 pip/ensurepip**，装包用 `uv pip install --python <venv>/Scripts/python.exe` |
-| Python 可选依赖 | `langchain==1.4.10`、`langchain-core==1.7.7`、`langgraph==1.2.25` | **不装会在 `tests/unit/sdk/integration/test_langgraph.py` 产生 15 个假失败**（`ImportError: langchain-core is required`），该测试类无 skip 守卫 |
-| Python plugins 测试 | 需 `mcp` | 未装则 `tests/unit/toolkit/plugins` 无法收集，属既有问题，用 `--ignore` 排除 |
-| Java | JDK 17 | — |
-| Maven | **3.9+** | Ubuntu 自带 **3.6.3 会失败**：默认 compiler 插件不认 `maven.compiler.release`，报 `Source option 5 is no longer supported` |
-| Docker | 18.06+，实测 29.1.3 | **必须 `DOCKER_BUILDKIT=0`**：SWR 基础版不支持 OCI 格式。该机器 BuildKit 缺 buildx 组件，开 BuildKit 会报 `buildx component is missing or broken` |
-| 容器内 pip | 走华为云镜像 | 默认 `pypi.org` 在国内不可达，`launch` 会**卡死约 30 分钟**。Dockerfile 需 `-i https://repo.huaweicloud.com/repository/pypi/simple --timeout 120 --retries 5` |
-| 主机架构 | x86_64 或 arm64 | Java 侧已改为按主机探测（`HostArch`），与 Python `detect_arch()` 同语义 |
+| **功能** | 两语言各调通 10 个只读管理面接口，取回真实数据；补充类须用**真实序列化器**验证 JSON 含补充字段，并有原生类负对照 | 第 2 节 |
+| **异常** | 连接超时、重试、连接失败/主机不可达/SSL、client 构造异常（缺凭据、非法重试值、非法 endpoint）四类均须造出并验证日志可直接定位 | 第 3 节（四个配方均已实测） |
+| **兼容性** | 存量管理面只读全回归；数据面抽验；两语言端到端各一遍且**资源清零**；发布版与本分支**输出逐字节对比** | 第 4 节 |
+| **安全** | 日志零凭据、不打印 body/Authorization/token、默认 TLS 校验开启、Python SSL 三态、凭据缺失不静默 | 第 5 节 |
+| **上游缺陷区分** | 失败项须能对照错误签名归到 U1–U6 或服务端约束，**不作为本次缺陷提单** | 第 6 节 |
 
-## 9.3 单元测试与门禁
+## 9.4 期望基线（已实测）
 
-**Python**（期望值为本分支实测）：
-
-```bash
-uv pip install --python .venv/Scripts/python.exe langchain==1.4.10 langchain-core==1.7.7 langgraph==1.2.25
-.venv/Scripts/python.exe -m pytest tests/unit --ignore=tests/unit/toolkit/plugins
-```
-
-| 范围 | 期望 |
-| --- | --- |
-| `tests/unit` 全量（排除 plugins） | **1170 passed, 4 skipped, 0 failed** |
-| `test_control_plane_client.py` | **14 passed** |
-| `test_destroy.py` | **5 passed** |
-| 4 个 skip | `google.adk` 缺失 ×2、httpx websocket 支持缺失 ×2，均属可选依赖 |
-
-**Java**（逐模块跑，避免 forked JVM 内存压力）：
-
-```bash
-export JAVA_HOME=<jdk17>; export MAVEN_OPTS="-Xmx512m"
-mvn -s <settings> -pl agentarts-sdk-core,agentarts-sdk-service test
-mvn -s <settings> -pl agentarts-sdk-controlplane test
-mvn -s <settings> -pl agentarts-toolkit-cli test
-```
-
-| 模块 | 期望 |
-| --- | --- |
-| `agentarts-sdk-core` | **211 passed**（含 `HostArchTest` 7） |
-| `agentarts-sdk-service` | **143 passed** |
-| `agentarts-sdk-controlplane` | **57 passed**（含 `SupplementSerializationTest` 43） |
-| `agentarts-toolkit-cli` | **153 passed** |
-
-**不要用 `-DforkCount=0` 规避内存问题**：它会让 Mockito javaagent 未挂载，产生 `Could not initialize plugin: MockMaker` 的假错误（service/cli 模块）。若遇 `DOS error/errno=1455 页面文件太小`，应调大页面文件后重跑，而非绕过。
-
-**lint / 类型**：
-
-- `ruff check .` 须用 **lock 锁定版本 0.15.10**。仓库存量有 **315 个错误分布在 52 个文件**，与本次改动文件**零交集**；判定标准是"本次改动文件 0 新增错误"，不是全仓 0 错误。用更高版本 ruff 会得到不同结果，不可比。
-- `mypy src` 本机因环境包名问题中止，**未取得结果**，转测时需补。
-- CI（`.github/workflows/test.yml`）**只在 main/master/develop 触发**，feature 分支不跑。需向 main 提 PR 才能验证门禁 parity。
-
-## 9.4 只读接口联调
-
-**关键前提（务必遵守）**：**必须在账号下存在至少 1 个运行时、1 个网关、1 个模型提供商、1 个记忆空间的状态下跑**。空账号会让部分反序列化路径根本不执行，得到虚高通过率——本次 Java 首轮扫描 8/10 就是在 0 运行时下跑的，`listCoreRuntimes` 的 UUID 缺陷（U6）因此漏检，有资源后才暴露。
-
-覆盖 10 个查询接口，跨 6 类服务：
-
-| 服务 | 接口 |
-| --- | --- |
-| runtime | `list_core_runtimes` / `listCoreRuntimes` |
-| 代码解释器 | `list_core_code_interpreters` / `listCoreCodeInterpreters` |
-| 网关 | `list_core_gateways` / `listCoreGateways` |
-| 模型提供商 | `list_custom_model_providers` / `listCustomModelProviders` |
-| 模型配额 | `list_model_management_quotas` / `listModelManagementQuotas` |
-| 记忆空间 | `list_core_spaces` / `listCoreSpaces` |
-| 运维数据集 | `list_ops_datasets` / `listOpsDatasets` |
-| 运维分析 | `list_ops_analysis_tasks` / `listOpsAnalysisTasks` |
-| 运维评估模型 | `list_ops_evaluation_models` / `listOpsEvaluationModels` |
-| 运维过滤选项 | `list_ops_evaluator_filter_options` / `listOpsEvaluatorFilterOptions` |
-
-**`limit` 取值**：用 **10**。`limit=5` 或 `1` 会被服务端拒：`400 APIGW.0106` / `Invalid query parameter: limit, too small`。**这是服务端约束，不是缺陷**，两语言一致。
-
-| 期望 | Python | Java |
+| 项 | Python | Java |
 | --- | --- | --- |
-| 通过数（**有资源状态**） | **9/10** | **7/10**：U3 两个 ops 接口 + U6 `listCoreRuntimes` 失败 |
-| 通过数（空账号，**不可作为验收依据**） | 9/10 | 8/10 —— `listCoreRuntimes` 因无 items 而未执行反序列化，**虚高** |
-| 失败原因归属 | `limit` 约束（若用 5） | U3、U6，见 9.8 |
+| 只读接口（有资源） | **9/10** | **7/10**（差额全为 U3/U6） |
+| CLI 命令树 `--help` | 60 条 | **43/43** |
+| 端到端 | 全通 | 全通 |
+| 输出对比 | 5 条只读命令业务输出逐字节一致 | 本地 JSON 对照 + 黄金输出用例 |
+| 单测（仅确认环境正常） | 1226 passed / 4 skipped | 572 passed |
 
-**注意区分两条路径**：直接调**原生生成 client** 会暴露 U3/U6 缺陷（上表即此路径）；**CLI 走补充类路径**，`listCoreRuntimes` 与创建/更新响应均已实测可用。验收 CLI 时以补充类路径为准，验收"上游生成包本身是否可用"时以原生路径为准，两者结论不同属预期。
+## 9.5 回归红线
 
-**响应字段易错点**（写断言时注意，两侧不同）：
+CLI 命令参数或 stdout 业务文本变化、存量方法签名或返回类型变化、数据面行为变化、日志出现凭据或 body、出现补充类之外的第二种上游缺口处理机制——任一触发即不通过。
 
-- 列表总数字段：runtime/gateway/space 用 **`total`**；代码解释器/browser 用 **`total_count`**
-- 列表数组字段：runtime/代码解释器用 `items`；gateway 用 `gateways`；模型提供商用 `model_providers`；space 用 `spaces`
-- 创建网关返回 **`gateway_id`**，不是 `id`
-- space 响应内容在 **`body`** 里
-- Java `CoreRunAgentRuntimeBasic` **只有 10 个字段，没有 `status`**；Python 同名模型有 `status`/`is_permission_check`/`platform_version`/`enable_snapshot`。**跨语言断言不可互抄字段清单**
+## 9.6 遗留未验证项
 
-## 9.5 CLI 命令级回归
-
-**命令树 `--help` 逐命令执行**（验证接线、导入、参数解析）：
-
-| 语言 | 命令数 | 期望 |
-| --- | --- | --- |
-| Python | **60** | 全 exit 0。实测曾 59/60，失败项退出码 `3221225725`（`0xC00000FD` 栈溢出），**不可复现且命令不固定**，属本机资源压力，单独复现 3 次均 exit 0 |
-| Java | **43** | **43/43 exit 0** |
-
-**真实执行只读命令**（须取回真实业务数据，不能只看 exit 0）：
-
-- Python：`gateway list`、`custom-model-provider list-providers`、`custom-model-provider list-quotas`、`memory list`、`config list`
-- Java：`gateway list-gateways`、`memory list`、`config list`
-
-**迁移前后输出对比**（本次抓出 1 个真实回归的方法，建议沿用）：同一项目目录、同一凭据，分别在**发布版环境**与**本分支环境**跑同一批命令，逐字节 diff。日志时间戳需归一化后再比。
-
-- Python 实测：5 条只读命令业务输出**逐字节一致**
-- **destroy 未找到分支的语义两侧本就不同，不要"拉齐"**：Java 打印 `Agent '…' not found (already destroyed).` 且 **exit 0**；Python 打印 `Failed to destroy agent '…'` 且 **exit 1**。各自保持原语义
-- Python destroy 未找到时**必须**有告警 `Agent '…' not found, nothing to delete`（迁移曾丢失该告警，已修回，有用例守护）
-
-## 9.6 端到端场景
-
-两语言各跑一遍完整链路，**跑完必须 destroy 并独立复查资源已清零**。
-
-**Python**（官网《快速开始》场景）：
-
-| 步骤 | 期望 |
+| 项 | 说明 |
 | --- | --- |
-| `agentarts init -n my-agent -t langgraph -r cn-southwest-2` | 四产物齐全：`.agentarts_config.yaml`、`agent.py`、`Dockerfile`、`requirements.txt`；`arch` 自动等于主机架构 |
-| 配置 `MODEL_*` 并按官网覆盖 `agent.py` | **必须覆盖 `agent.py`**：init 默认模板读 `OPENAI_*`，只改配置变量名会 500 |
-| `agentarts dev` + `GET /ping` | `{"status":"Healthy",...}` |
-| 本地 `POST /invocations` | 200，真实模型回复 |
-| `agentarts launch` | 构建→推 SWR→创建运行时，状态到 **READY** |
-| `agentarts invoke '{"message":"…"}'` | 200，云端真实回复 |
-| `agentarts destroy --yes` | SUCCESS |
-| 独立查询核实 | **`total: 0`**（先可能为 `DELETING`，需复查至 0） |
-
-**Java**（`basic` 模板是 **Java Maven 工程**，agent 为回声实现、**不调模型**，故无需模型 Key）：
-
-| 步骤 | 期望 |
-| --- | --- |
-| `agentarts init -n my-agent -t basic -r cn-southwest-2` | 产物：`.agentarts_config.yaml`、`Dockerfile`、`pom.xml`、`src/`；config 中 `arch`/`platform` **等于主机架构** |
-| `agentarts deploy -m cloud` | 自动跑 `mvn package` → docker build → 推 SWR → 创建运行时 |
-| `agentarts invoke '{"message":"…"}' -m cloud` | 返回 `{"result":"Hello from my-agent: …"}` |
-| `agentarts destroy -y` | 成功 |
-| 独立查询核实 | `total: 0` |
-
-**invoke payload 的 key 必须是 `message`，不是 `query`**。entrypoint 是 `payload.get("message", "")`（Python）/ `payload.getOrDefault("message","")`（Java）。用错 key 会得到空提示词，模型**随机幻觉**出完全不相关的内容（实测出现过解释英文单词 "surface"、数字网格题、C++ 代码），**看起来像缺陷但不是**。CLI help 里的示例即为 `{"message": "hello"}`。
-
-**模型配置**：SDK 与模板均与模型无关，任何 OpenAI 兼容端点可用。同一模型在不同平台 ID 不同（MaaS `deepseek-v4.1-flash` vs DeepSeek 官方 `deepseek-flash`），照抄会 401 `ModelArts.81003`。以所用平台 `/models` 探测结果为准。
-
-**遗留资源**：`destroy` **只删运行时不删 SWR 镜像**。镜像仓库会留存并可能产生少量存储费用，需单独清理。
-
-## 9.7 补充类专项验证（Java，临时过渡机制）
-
-Java CLI 改造统一用**一种机制**：能用生成类的直接用生成类，生成类承载不了的一律走 `controlplane/supplement/` 下的补充类。**不存在"绑定前过滤配置 Map"的第二种机制**，若在代码中发现此类预过滤即为回退。
-
-每个补充类必须带注释说明：上游尚未修复、因转测临时补充、仍走 `ControlPlaneClient`、**上游修好后删除本类**。
-
-**必须做 JSON 实证，不能只看代码**（用上游真实序列化器 `JsonUtils.toJSON` / `JsonUtils.MAPPER`）：
-
-| 补充类 | 期望 JSON |
-| --- | --- |
-| `CoreRunInvokeConfigEx` | 含 `"url_match_type":"ACCURATE_MATCH"` |
-| `UpdateCoreRunInvokeConfigEx` | 含 `file_transfer_config` 与 `url_match_type` |
-| `UpdateCoreRuntimeRequestBodyEx` | 含 `network_config`、`agent_gateway_id` |
-| `CoreRunIdentityCreateReqBodyEx`（占位输入） | **`{"authorizer_type":"IAM"}`**，不得出现 `discovery_url` 键 |
-| `CoreRunIdentityCreateReqBodyEx`（已配置） | 已配置块**原样保留** |
-| `CoreRunOutboundNetworkEx`（占位输入） | **`{"network_mode":"PUBLIC"}`**，无 `vpc_config` |
-| `CoreRunOutboundNetworkEx`（vpc_id/subnet_id 齐全） | 保留 `vpc_config` |
-| `ListCoreRuntimesResponseEx` | URN 字符串能成功反序列化；**负对照：原生成类对同一 payload 必须抛异常** |
-
-**共用连接池验证**：`ControlPlaneClient.getHcClient()` 必须与 `getSyncClient()` 内部为**同一个 HcClient**，不得新建第二个连接池。
-
-**reqdef 一致性**：`ListCoreRuntimesMeta` / `CoreRuntimeAccessEndpointMeta` 须与上游 `AgentArtsMeta` 对应方法**逐字段一致**（method、uri、每个 query/path 字段的 `LocationType` 与 `FieldExistence`）。
-
-**源配置不被修改**：补充类序列化不得 mutate 传入的配置对象。
-
-## 9.8 已知上游缺陷清单（**不作为本次缺陷提单**）
-
-| 编号 | 位置 | 现象/错误签名 | 影响 |
-| --- | --- | --- | --- |
-| U1 | `ShowCoreRuntimeResponse.version_detail.invoke_config` | 缺 `access_endpoint`（两语言皆缺） | endpoint 自动发现；已用补充响应类承载 |
-| U2 | `create.invoke_config` / `update.invoke_config` | Java create 缺 `url_match_type`；update 缺 `file_transfer_config`、`url_match_type` | 已用补充请求类承载 |
-| U3 | `OpsBaseInfo.created_time`、`ListOpsEvaluatorModelsResponseBodyModels.temperature_bottom` | 声明为 string，服务端返回数字。Java 报 `Cannot deserialize current JsonToken (VALUE_NUMBER_INT / VALUE_NUMBER_FLOAT) to string type`，**HTTP 已 200** | Java `listOpsDatasets`、`listOpsEvaluationModels` 失败。**Python 动态类型容忍，故只 Java 失败** |
-| U4 | Java 生成包 Browser API | 948 个 model 类中 **0 个 browser 类**、client 中 0 个 browser 方法；Python 有全部 24 个操作 | Java browser 指南只能给方法清单，无可运行示例 |
-| U5 | Java `UpdateCoreCodeInterpreterRequestBody` | 缺 `root_ca_certificates`（Python 有） | 不处理 |
-| U6 | Java **5 个类**的 `workload_identity_urn`：`CoreRunAgentRuntimeBasic`、`CreateCoreRuntimeResponse`、`UpdateCoreRuntimeResponse`、`ShowCoreRuntimeResponse`、`CoreRunAgentRuntime` | 声明 `java.util.UUID`，服务端返回 URN 字符串。报 `UUID has to be represented by standard 36-char representation` | **账号下存在运行时则 `listCoreRuntimes` 必失败**；创建/更新响应同样失败，导致 deploy 服务端已创建却 exit 1。前三个已由补充类承载；后两个无调用点可达，未处理 |
-| — | update 请求体 | `network_config`、`agent_gateway_id` 在上游最新 API 设计中不存在（**create 体有，update 体无**） | 属上游接口约束，非生成缺陷 |
-
-**另需区分的服务端约束（非缺陷）**：`limit=5/1` → `400 APIGW.0106`；`vpc_config` 占位（vpc_id/subnet_id 为 null）→ `子网ID不能为空`；`custom_jwt.discovery_url` 键缺失 → `Discovery URL length must be between 1 and 2048 characters`（显式 null 则跳过）。后两者已由补充类在发送前规避。
-
-**上游发布状态**：AgentArts Java SDK 上游发布因采购费用问题阻断，版本停在 3.1.225，上述缺陷短期无法通过升版本解除。**此信息仅限内部文档，不得出现在租户资料中。**
-
-## 9.9 安全测试
-
-- 构造日志与任何日志中**不得出现 AK/SK 明文**。`ControlPlaneClient` 构造日志只输出 region/endpoint/timeout/retry/ssl/**凭据类型名**/生成包版本。已有用例守护（Java `constructionLogOmitsCredentials`、Python 对应断言）
-- **默认 TLS 校验开启**：Java `ignoreSslVerification=false`、Python `verify_ssl=True`；Python 支持 True/False/CA 证书路径三态
-- 异常语义：缺 AK/SK 断言凭据异常；非法 endpoint 断言 SDK 异常；凭据 provider 异常不得被吞
-- Java `retryTimes` 边界：**-1 与 31 拒绝，0 与 30 接受**；`withRetry` 仅对 `ConnectionException` 重试
-- 服务器上若落盘凭据文件须 600 权限；**模型 Key 在 `.agentarts_config.yaml` 中是明文存储**，测试结束应轮换并清理
-
-**日志专项（对应 6.1.5 的 L1/L2/L3）**：
-
-| 验证点 | 做法 | 期望 |
-| --- | --- | --- |
-| L2 失败分类 | 把 `AGENTARTS_CONTROL_ENDPOINT` 指向 `https://127.0.0.1:9`（连接拒绝）与一个非法域名，各跑一次 `destroy` | 出现 WARN + ERROR，含 `operation=`、`endpoint=`、`classification=connection`、`timeoutSeconds=`、`retryTimes=`；非法域名组为 `HostUnreachableException` |
-| L2 服务端错误 | 触发一次 4xx（如 `limit=5`） | ERROR 含 httpStatus 与 requestId，**不含响应 body 与 errorMsg 文本** |
-| L1 重试 | CLI 未暴露 retry 开关、默认 0，**真实云端不会触发**；以单测为证据 | retryTimes=2/1 → 2 次尝试后成功；=0 → 恰好 1 次 |
-| L3 Python 摘要 | 跑一次已迁移的 `destroy` | 出现 `ControlPlane request: method=… path=… status=… request_id=… duration_ms=…`，**path 不含 query** |
-| 不重复造轮子 | 检查 Java 日志 | 请求摘要来自上游 `HuaweiCloud-SDK-Access`、重试来自上游 `SyncInvoker`，SDK 侧不重复输出 |
-| CLI 输出不变 | 对比走 façade 的命令（如 `gateway list`） | 输出与改造前完全一致；已迁移命令仅多日志行，业务文本与退出码不变 |
-
-## 9.10 判定标准
-
-**通过条件**：9.3 全部单测达标且本次改动文件 0 新增 lint 错误；9.4 只读接口在**有资源**状态下达到期望通过数（失败项须能对应到 9.8 的具体编号）；9.5 命令树与真实执行达标、输出对比无业务差异；9.6 两语言端到端跑通且资源清零；9.7 JSON 实证全部符合；9.9 安全项全通过。
-
-**回归红线**：CLI 对外命令参数与 stdout 不得变化；存量 façade 方法签名与返回类型不得变化；数据面行为不得变化；不得引入第二种上游缺口处理机制。
+| Python `runtime upload-files` / `download-files` 的 file-transfer 校验真实路径 | 需存活 agent + 会话 + 开启 file_transfer 才能触达；由单测覆盖，底层 show/list 机制已由 invoke 与 exec-command 真实执行证明 |
+| Python `mypy src` | 本机环境包名问题中止，未取得结果 |
+| SSL 校验失败的真实外网触发 | 有用例覆盖，未单独跑真实证书不匹配场景 |
+| Node.js（T5） | 仓库未提供 |
