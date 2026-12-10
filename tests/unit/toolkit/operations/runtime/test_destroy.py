@@ -5,6 +5,7 @@ The generated client is faked, so no network access occurs. Assertions cover the
 return value and the exact user-facing messages, which must stay unchanged.
 """
 
+import logging
 from types import SimpleNamespace
 
 import pytest
@@ -60,11 +61,13 @@ def test_destroys_existing_agent(harness):
     assert api.delete_calls[0].runtime_id == "rt-1"
 
 
-def test_absent_agent_returns_false_and_skips_delete(harness):
+def test_absent_agent_returns_false_and_skips_delete(harness, caplog):
     api = harness.install(FakeApi([]))
 
-    assert destroy_mod.destroy_agent(NAME, REGION) is False
+    with caplog.at_level(logging.WARNING, logger=destroy_mod.__name__):
+        assert destroy_mod.destroy_agent(NAME, REGION) is False
     assert ("error", f"Failed to destroy agent '{NAME}'") in harness.messages
+    assert f"Agent '{NAME}' not found, nothing to delete" in caplog.text
     assert api.delete_calls == []
 
 
